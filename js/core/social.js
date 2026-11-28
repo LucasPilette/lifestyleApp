@@ -1,12 +1,12 @@
 // Amis et messages (Supabase). Profil serveur : code ami à 6 chiffres + prénom,
 // humeur du jour et date de la dernière séance seulement si l'utilisateur choisit de les partager.
 
-import { isConfigured, rpc, rest, invoke, accessToken, userId, uploadFile } from './supabase.js';
-import { state, doneSessions, updateSettings } from './store.js';
-import { todayKey, dateKey } from './date.js';
+import { isConfigured, rpc, rpcAnon, rest, invoke, accessToken, userId, uploadFile } from './supabase.js';
+import { state, doneSessions, updateSettings, updateMeta } from './store.js';
+import { todayKey, dateKey, addDays, weekStart } from './date.js';
 import { debounce } from './util.js';
 import { dayChecklist, weekTraining } from './metrics.js';
-import { growth } from './growth.js';
+import { myGrowth } from './plant-state.js';
 import { todoItems, frenchList } from './greeting.js';
 import { flameRules } from './prefs.js';
 
@@ -184,36 +184,29 @@ let lastPushed = null;
 const notified = new Set(); // événements déjà signalés pendant cette session (le serveur dédoublonne aussi)
 
 /**
- * Plante du jour : arrosée ou non, jours arrosés d'affilée, et ce qu'il reste à faire (pour le rappel du soir).
+ * Plante du jour : arrosée ou non, jours de croissance, et ce qu'il reste à faire (pour le rappel du soir).
  * null si l'utilisateur n'a aucun critère quotidien.
  */
-function flameToday(today) {
+function flameToday(today, g) {
   const rules = flameRules(state.settings);
   if (!rules.items.length) return null;
   const sessionDates = doneSessions().map((x) => dateKey(new Date(x.startedAt)));
   const minSessions = state.settings.goals.minSessions || 3;
-  const opts = {
-    sessionDates, minSessions,
-    graceUntil: state.meta.createdAt ? dateKey(new Date(state.meta.createdAt)) : null,
-    items: rules.items, weekly: rules.weekly, custom: rules.custom,
-    fertilizer: state.meta.starterFertilizer || 0,
-  };
   // Ce qu'il reste, en toutes lettres pour le rappel : « ta nuit et ton humeur », « 2 séances d’ici dimanche »
   const todo = todoItems(dayChecklist(state.days, today, rules.items, rules.custom));
   if (rules.weekly) {
     const wk = weekTraining(sessionDates, today, minSessions);
     if (wk.needed > 0 && wk.needed >= wk.daysLeft) todo.push(`${wk.needed} séance${wk.needed > 1 ? 's' : ''} d’ici dimanche`);
   }
-  const g = growth(state.days, today, opts);
   return { perfect: g.todayDone, streak: g.streak, todo };
 }
 
-function statusPayload() {
+function statusPayload(today, g) {
   const share = !!state.settings.shareActivity;
-  const today = todayKey();
   const mood = share ? state.days.get(today)?.mood ?? null : null;
   const last = share ? doneSessions()[0] : null;
-  const flame = flameToday(today);
+  const flame = flameToday(today, g);
+  const ws = weekStart(today);
   const n = state.settings.notifications || {};
   let tz = null;
   try {
@@ -229,27 +222,66 @@ function statusPayload() {
     // Journée parfaite et série : visibles par les amis seulement si share (voir my_friends).
     perfect_date: flame?.perfect ? today : null,
     streak: flame?.perfect ? flame.streak : null,
-    // Rappel du soir (privé) : heure choisie, fuseau, jours arrosés d'affilée et ce qu'il reste à faire.
+    // Rappel du soir (privé) : heure choisie, fuseau, jours de croissance et ce qu'il reste à faire.
     tz,
     remind_hour: n.enabled && flame && n.reminderHour != null ? n.reminderHour : null,
     flame: flame ? flame.streak : null,
     flame_date: flame ? today : null,
     todo: flame ? frenchList(flame.todo).slice(0, 200) || null : null,
     todo_date: flame ? today : null,
+    // Bilan du dimanche (privé) : jours arrosés de la semaine en cours
+    week_watered: [...g.watered].filter((k) => k >= ws && k <= today).length,
+    week_start: ws,
   };
+}
+
+// Le serveur peut ne pas avoir encore les colonnes du bilan ni les jours arrosés (script SQL pas relancé).
+let weekCols = true;
+let wateringsOk = true;
+let lastWaterings = null;
+
+/** Jours arrosés des 14 derniers jours (arbre de groupe, statistiques), envoyés quand ils changent. */
+async function syncWaterings(today, g) {
+  if (!wateringsOk) return;
+  const from = addDays(today, -13);
+  const list = [...g.watered].filter((k) => k >= from && k <= today).sort();
+  const key = `${from}|${list.join(',')}`;
+  if (key === lastWaterings) return;
+  try {
+    await rpc('sync_waterings', { p_from: from, p_days: list });
+    lastWaterings = key;
+  } catch (e) {
+    if (e?.code === 'PGRST202') wateringsOk = false;
+    else throw e;
+  }
 }
 
 /** Envoie le statut si l'utilisateur a un compte et qu'il a changé (désactiver le partage efface tout). */
 export async function pushStatus() {
   if (!isConfigured() || !state.settings.friendCode) return;
-  const body = statusPayload();
+  const today = todayKey();
+  const g = myGrowth(today);
+  const body = statusPayload(today, g);
+  if (!weekCols) {
+    delete body.week_watered;
+    delete body.week_start;
+  }
   const key = JSON.stringify(body);
+  syncWaterings(today, g).catch((e) => console.warn('Arrosages', e.message));
   if (key === lastPushed) return;
   await accessToken();
-  await rest(`profiles?id=eq.${encodeURIComponent(userId())}`, { method: 'PATCH', body: { ...body, updated_at: new Date().toISOString() } });
+  const patch = (b) => rest(`profiles?id=eq.${encodeURIComponent(userId())}`, { method: 'PATCH', body: { ...b, updated_at: new Date().toISOString() } });
+  try {
+    await patch(body);
+  } catch (e) {
+    if (!weekCols || !(e?.code === 'PGRST204' || e?.code === '42703' || /week_/.test(e?.message || ''))) throw e;
+    weekCols = false;
+    delete body.week_watered;
+    delete body.week_start;
+    await patch(body);
+  }
   lastPushed = key;
   // Prévenir les amis : coup de mou (humeur 1 ou 2) ou journée parfaite, une fois par jour.
-  const today = todayKey();
   if (body.share && body.mood != null && body.mood <= 2 && !notified.has(`mood:${today}`)) {
     notified.add(`mood:${today}`);
     notify('mood');
@@ -261,3 +293,78 @@ export async function pushStatus() {
 }
 
 export const schedulePushStatus = debounce(() => pushStatus().catch(() => {}), 2500);
+
+// --- Gouttes d'encouragement ---------------------------------------------------------
+// Une goutte par personne et par jour : une notification « Camille t'envoie une goutte 💧 ».
+
+const missingFn = (e) => e?.code === 'PGRST202' || e?.code === '42883';
+
+/** Goutte déjà envoyée aujourd'hui à cette personne (mémorisé sur ce téléphone). */
+export const droppedToday = (id) => state.meta.dropsSent?.day === todayKey() && (state.meta.dropsSent.ids || []).includes(id);
+
+export async function sendDrop(id) {
+  let r;
+  try {
+    r = await rpc('send_drop', { p_other: id, p_day: todayKey() });
+  } catch (e) {
+    if (missingFn(e)) throw new Error('Les gouttes arrivent avec la prochaine mise à jour du serveur.');
+    throw e;
+  }
+  if (r?.status === 'sent') notify('drop', id);
+  const today = todayKey();
+  const ids = state.meta.dropsSent?.day === today ? state.meta.dropsSent.ids || [] : [];
+  updateMeta({ dropsSent: { day: today, ids: [...new Set([...ids, id])] } });
+  return r?.status || 'sent';
+}
+
+/** Gouttes reçues depuis la dernière fois ([{ id, name, at }]), vide hors ligne ou sans compte. */
+export async function takeDrops() {
+  if (!isConfigured() || !state.settings.friendCode) return [];
+  try {
+    return (await rpc('take_drops')) || [];
+  } catch (e) {
+    if (missingFn(e)) return [];
+    throw e;
+  }
+}
+
+// --- Arbre de groupe -------------------------------------------------------------------
+
+/** { days, last_day, watered_today: [ids] } ou null si le serveur ne le connaît pas encore. */
+export async function groupTree(id) {
+  try {
+    return await rpc('group_tree', { p_group: id, p_today: todayKey() });
+  } catch (e) {
+    if (missingFn(e)) return null;
+    throw e;
+  }
+}
+
+// --- Statistiques anonymes ----------------------------------------------------------------
+// Jours d'ouverture (compte existant) et compteurs de l'onboarding, rien de ce qui est noté.
+// Désactivables dans les paramètres (settings.analytics).
+
+const statsOn = () => isConfigured() && state.settings.analytics !== false;
+
+/** Ouverture de l'app, une fois par jour. */
+export function trackOpen() {
+  const today = todayKey();
+  if (!statsOn() || !state.settings.friendCode || state.meta.openedDay === today) return;
+  rpc('app_open', { p_day: today }).then(() => updateMeta({ openedDay: today })).catch(() => {});
+}
+
+/** Compteur anonyme : 'intro' (onboarding commencé), 'onboarded' (terminé), 'login' (connexion à un compte). */
+export function ping(kind) {
+  if (!statsOn()) return;
+  rpcAnon('app_ping', { p_kind: kind }).catch(() => {});
+}
+
+/** Tableau de bord (null si l'utilisateur n'est pas administrateur). */
+export async function adminStats() {
+  if (!isConfigured() || !state.settings.friendCode) return null;
+  try {
+    return await rpc('grow_stats');
+  } catch {
+    return null;
+  }
+}

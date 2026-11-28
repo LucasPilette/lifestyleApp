@@ -353,7 +353,7 @@ language sql security definer set search_path = public as $$
   select json_build_object('ok', true);
 $$;
 
--- Grow : la plante selon les jours arrosés d'affilée (mêmes étapes que js/core/growth.js).
+-- Grow : la plante selon ses jours de croissance (mêmes étapes que js/core/growth.js).
 -- grow_stage(12, 'ta') = 'ta pousse' ; grow_stage(40, 'sa') = 'son arbuste'.
 create or replace function public.grow_stage(n int, poss text default 'ta') returns text
 language sql immutable set search_path = public as $$
@@ -388,6 +388,7 @@ declare
   v_tag text;
   v_ref text;
   m messages%rowtype;
+  r profiles%rowtype;
   n int;
   gname text;
 begin
@@ -428,12 +429,26 @@ begin
     if not s.share or s.perfect_date is null or s.perfect_date < current_date - 1 then return null; end if;
     if grow_new_stage(s.streak) is not null then
       v_title := who || ' a maintenant ' || grow_new_stage(s.streak);
-      v_body := s.streak || ' jours d’affilée. Envoie-lui un bravo 👏';
+      v_body := 'Envoie-lui un bravo 👏';
     else
       v_title := '💧 ' || who || ' a arrosé ' || grow_stage(s.streak, 'sa');
-      v_body := case when coalesce(s.streak, 0) > 1 then s.streak || ' jours d’affilée. Un petit bravo ? 👏' else 'Un petit bravo ? 👏' end;
+      v_body := case when coalesce(s.streak, 0) > 1
+        then upper(left(grow_stage(s.streak, 'sa'), 1)) || substr(grow_stage(s.streak, 'sa'), 2) || ' a ' || s.streak || ' jours. Un petit bravo ? 👏'
+        else 'Un petit bravo ? 👏' end;
     end if;
     v_url := './#/friends/' || p_sender; v_tag := 'perfect-' || p_sender; v_ref := s.perfect_date::text;
+  elsif p_kind = 'drop' then
+    -- Goutte d'encouragement envoyée à l'instant (une notification par personne et par jour).
+    if p_other is null or not exists (
+      select 1 from drops where sender = p_sender and recipient = p_other and created_at > now() - interval '5 minutes'
+    ) then return null; end if;
+    select * into r from profiles where id = p_other;
+    recipients := array[p_other];
+    v_title := '💧 ' || who || ' t’envoie une goutte';
+    v_body := 'Pour t’aider à arroser ' || case when coalesce(r.flame, 0) > 0 and r.flame_date >= current_date - 1
+      then grow_stage(r.flame, 'ta') else 'ta graine' end || ' aujourd’hui. Courage 🌱';
+    v_url := case when are_friends(p_sender, p_other) then './#/friends/' || p_sender else './' end;
+    v_tag := 'drop-' || p_sender; v_ref := p_other::text || ':' || current_date;
   else
     return null;
   end if;
@@ -465,7 +480,7 @@ grant execute on function public.push_config(), public.push_set_config(text, jso
   public.push_targets(uuid, text, uuid) to service_role;
 
 -- --- Rappels du soir (« ta pousse a soif ») -----------------------------------------
--- L'app envoie son fuseau horaire, l'heure de rappel choisie, ses jours arrosés d'affilée (colonne flame)
+-- L'app envoie son fuseau horaire, l'heure de rappel choisie, ses jours de croissance (colonne flame)
 -- et ce qu'il reste à faire, en toutes lettres (« ta nuit et ton humeur »).
 -- Une tâche planifiée (pg_cron) appelle la fonction Edge « push » toutes les 15 minutes.
 alter table public.profiles add column if not exists tz text;
@@ -494,6 +509,7 @@ create or replace function public.push_reminders() returns json
 language plpgsql security definer set search_path = public, private as $$
 declare
   result json;
+  recaps json;
 begin
   with due as (
     select p.id, p.flame, p.flame_date, p.todo, p.todo_date, (now() at time zone p.tz)::date as local_day
@@ -522,7 +538,34 @@ begin
   from due d
   join marked m on m.id = d.id
   join push_subscriptions s on s.user_id = d.id;
-  return result;
+
+  -- Bilan du dimanche, à partir de 19 h (heure du téléphone), une fois par semaine, si l'app a servi cette semaine.
+  with due as (
+    select p.id, p.week_watered, p.week_start, (now() at time zone p.tz)::date as local_day
+    from profiles p
+    where p.tz in (select name from pg_timezone_names)
+      and extract(isodow from now() at time zone p.tz) = 7
+      and extract(hour from now() at time zone p.tz) >= 19
+      and (p.recap_last is null or p.recap_last < (now() at time zone p.tz)::date)
+      and p.updated_at > now() - interval '7 days'
+      and exists (select 1 from push_subscriptions s where s.user_id = p.id)
+  ), marked as (
+    update profiles p set recap_last = d.local_day from due d where p.id = d.id returning p.id
+  )
+  select coalesce(json_agg(json_build_object(
+    'endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth, 'url', './#/recap', 'tag', 'bilan',
+    'title', 'Ton bilan de la semaine 🌿',
+    'body', case
+      when d.week_start = d.local_day - 6 and d.week_watered is not null
+        then d.week_watered || case when d.week_watered > 1 then ' jours arrosés' else ' jour arrosé' end
+          || ' sur 7. Viens voir comment ta plante a poussé.'
+      else 'Viens voir comment ta plante a poussé cette semaine.'
+    end
+  )), '[]'::json) into recaps
+  from due d
+  join marked m on m.id = d.id
+  join push_subscriptions s on s.user_id = d.id;
+  return (coalesce(result::jsonb, '[]'::jsonb) || coalesce(recaps::jsonb, '[]'::jsonb))::json;
 end $$;
 
 revoke execute on function public.cron_secret(), public.push_reminders() from public, anon, authenticated;
@@ -681,3 +724,223 @@ create policy "avatars : remplacement de sa photo" on storage.objects for update
 drop policy if exists "avatars : suppression de sa photo" on storage.objects;
 create policy "avatars : suppression de sa photo" on storage.objects for delete to authenticated
   using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- --- Grow : bilan du dimanche, gouttes, arbre de groupe, sauvegarde en ligne, statistiques ---------
+
+-- Bilan du dimanche : jours arrosés de la semaine en cours (envoyés par l'app) et date du dernier bilan envoyé.
+alter table public.profiles add column if not exists week_watered smallint check (week_watered between 0 and 7);
+alter table public.profiles add column if not exists week_start date;
+alter table public.profiles add column if not exists recap_last date;
+grant update (week_watered, week_start) on public.profiles to authenticated;
+
+-- Jours arrosés (les 14 derniers, renvoyés par l'app) : servent à l'arbre de groupe et aux statistiques.
+-- Lisibles seulement par leur auteur ; les autres membres d'un groupe n'en voient que le résultat (group_tree).
+create table if not exists public.waterings (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  day date not null,
+  primary key (user_id, day)
+);
+create index if not exists waterings_day on public.waterings (day);
+alter table public.waterings enable row level security;
+drop policy if exists "arrosages : lecture des siens" on public.waterings;
+create policy "arrosages : lecture des siens" on public.waterings for select to authenticated using (user_id = auth.uid());
+revoke all on public.waterings from anon, authenticated;
+grant select on public.waterings to authenticated;
+
+-- Remplace mes jours arrosés à partir de p_from (40 jours en arrière au plus) par p_days.
+create or replace function public.sync_waterings(p_from date, p_days date[]) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  lo date := greatest(p_from, current_date - 40);
+begin
+  if me is null or not exists (select 1 from profiles where id = me) then raise exception 'Profil introuvable.'; end if;
+  if cardinality(coalesce(p_days, '{}')) > 45 then raise exception 'Trop de jours.'; end if;
+  delete from waterings where user_id = me and day >= lo;
+  insert into waterings (user_id, day)
+    select me, d from unnest(coalesce(p_days, '{}')) d where d >= lo and d <= current_date + 1
+    on conflict do nothing;
+  return json_build_object('ok', true);
+end $$;
+
+-- Amis, ou membres d'un même groupe.
+create or replace function public.are_close(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select are_friends(a, b) or exists (
+    select 1 from group_members x join group_members y on y.group_id = x.group_id where x.user_id = a and y.user_id = b
+  );
+$$;
+
+-- Gouttes d'encouragement : une par personne et par jour (jour du téléphone de l'expéditeur).
+create table if not exists public.drops (
+  sender uuid not null references public.profiles (id) on delete cascade,
+  recipient uuid not null references public.profiles (id) on delete cascade,
+  day date not null,
+  created_at timestamptz not null default now(),
+  seen_at timestamptz,
+  primary key (sender, recipient, day),
+  check (sender <> recipient)
+);
+create index if not exists drops_recipient on public.drops (recipient) where seen_at is null;
+alter table public.drops enable row level security;
+revoke all on public.drops from anon, authenticated;
+
+create or replace function public.send_drop(p_other uuid, p_day date default current_date) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  d date := least(greatest(coalesce(p_day, current_date), current_date - 1), current_date + 1);
+  n int;
+begin
+  if me is null or p_other is null or p_other = me or not are_close(me, p_other) then raise exception 'Ami introuvable.'; end if;
+  insert into drops (sender, recipient, day) values (me, p_other, d) on conflict do nothing;
+  get diagnostics n = row_count;
+  return json_build_object('status', case when n = 1 then 'sent' else 'already' end);
+end $$;
+
+-- Gouttes reçues pas encore vues (aussitôt marquées vues) : prénom de qui les a envoyées.
+create or replace function public.take_drops() returns json
+language sql security definer set search_path = public as $$
+  with taken as (
+    update drops set seen_at = now()
+    where recipient = auth.uid() and seen_at is null and created_at > now() - interval '7 days'
+    returning sender, created_at
+  )
+  select coalesce(json_agg(json_build_object('id', p.id, 'name', p.name, 'at', t.created_at) order by t.created_at), '[]'::json)
+  from taken t join profiles p on p.id = t.sender;
+$$;
+
+-- Arbre de groupe : il pousse d'un jour chaque fois que tous les membres (2 au moins) ont arrosé leur plante.
+-- Les membres arrivés plus tard ne comptent qu'à partir de leur arrivée.
+create or replace function public.group_tree(p_group uuid, p_today date default current_date) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare
+  created date;
+  d_today date := least(greatest(coalesce(p_today, current_date), current_date - 1), current_date + 1);
+  total int;
+  last_day date;
+begin
+  if auth.uid() is null or not is_member(p_group, auth.uid()) then raise exception 'Groupe introuvable.'; end if;
+  select created_at::date into created from groups where id = p_group;
+  select count(*), max(day) into total, last_day from (
+    select s.day::date as day
+    from generate_series(created::timestamp, d_today::timestamp, interval '1 day') s (day)
+    join group_members gm on gm.group_id = p_group and gm.joined_at::date <= s.day::date
+    left join waterings w on w.user_id = gm.user_id and w.day = s.day::date
+    group by s.day
+    having count(gm.user_id) >= 2 and count(w.user_id) = count(gm.user_id)
+  ) perfect;
+  return json_build_object(
+    'days', coalesce(total, 0),
+    'last_day', last_day,
+    'watered_today', coalesce((
+      select json_agg(gm.user_id) from group_members gm
+      join waterings w on w.user_id = gm.user_id and w.day = d_today
+      where gm.group_id = p_group
+    ), '[]'::json)
+  );
+end $$;
+
+-- Sauvegarde en ligne (comptes sécurisés par e-mail seulement) : les données de l'app, compressées.
+create table if not exists public.backups (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  format text not null default 'json' check (format in ('json', 'gz64')),
+  data text not null check (char_length(data) <= 8000000),
+  size int,
+  updated_at timestamptz not null default now()
+);
+alter table public.backups enable row level security;
+drop policy if exists "sauvegarde : lecture de la sienne" on public.backups;
+create policy "sauvegarde : lecture de la sienne" on public.backups for select to authenticated using (user_id = auth.uid());
+drop policy if exists "sauvegarde : dépôt de la sienne" on public.backups;
+create policy "sauvegarde : dépôt de la sienne" on public.backups for insert to authenticated
+  with check (user_id = auth.uid() and coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) = false);
+drop policy if exists "sauvegarde : mise à jour de la sienne" on public.backups;
+create policy "sauvegarde : mise à jour de la sienne" on public.backups for update to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid() and coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) = false);
+drop policy if exists "sauvegarde : suppression de la sienne" on public.backups;
+create policy "sauvegarde : suppression de la sienne" on public.backups for delete to authenticated using (user_id = auth.uid());
+revoke all on public.backups from anon, authenticated;
+grant select, insert, update, delete on public.backups to authenticated;
+
+-- Statistiques anonymes (désactivables dans l'app) : jours d'ouverture par compte, et compteurs du jour sans compte
+-- (onboardings commencés et terminés). Rien de ce que l'utilisateur note n'y figure.
+create table if not exists public.app_opens (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  day date not null,
+  primary key (user_id, day)
+);
+alter table public.app_opens enable row level security;
+revoke all on public.app_opens from anon, authenticated;
+create table if not exists private.app_counters (day date not null, kind text not null, n int not null default 0, primary key (day, kind));
+-- Qui peut voir le tableau de bord (grow_stats). Pour t'y ajouter, avec ton code ami :
+--   insert into private.app_admins select id from public.profiles where code = '123456' on conflict do nothing;
+create table if not exists private.app_admins (user_id uuid primary key);
+revoke all on all tables in schema private from public, anon, authenticated;
+
+create or replace function public.app_open(p_day date default current_date) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return null; end if;
+  insert into app_opens (user_id, day)
+    values (auth.uid(), least(greatest(coalesce(p_day, current_date), current_date - 1), current_date + 1))
+    on conflict do nothing;
+  return json_build_object('ok', true);
+end $$;
+
+create or replace function public.app_ping(p_kind text) returns json
+language plpgsql security definer set search_path = public, private as $$
+begin
+  if p_kind is null or p_kind not in ('intro', 'onboarded', 'login') then return null; end if;
+  insert into private.app_counters (day, kind, n) values (current_date, p_kind, 1)
+    on conflict (day, kind) do update set n = private.app_counters.n + 1;
+  return json_build_object('ok', true);
+end $$;
+
+-- Tableau de bord : null sauf pour les administrateurs (private.app_admins).
+-- Rétention « J+n » : part des comptes revenus au moins une fois n jours ou plus après leur premier jour.
+create or replace function public.grow_stats() returns json
+language plpgsql stable security definer set search_path = public, private as $$
+declare
+  ret json;
+begin
+  if auth.uid() is null or not exists (select 1 from private.app_admins where user_id = auth.uid()) then return null; end if;
+  with firsts as (
+    select user_id, min(day) as d0, max(day) as d1 from app_opens group by user_id
+  ), cohort as (
+    select * from firsts where d0 >= current_date - 180
+  )
+  select json_build_object(
+    'd1', json_build_object('n', count(*) filter (where d0 <= current_date - 1), 'back', count(*) filter (where d0 <= current_date - 1 and d1 >= d0 + 1)),
+    'd7', json_build_object('n', count(*) filter (where d0 <= current_date - 7), 'back', count(*) filter (where d0 <= current_date - 7 and d1 >= d0 + 7)),
+    'd30', json_build_object('n', count(*) filter (where d0 <= current_date - 30), 'back', count(*) filter (where d0 <= current_date - 30 and d1 >= d0 + 30))
+  ) into ret from cohort;
+  return json_build_object(
+    'accounts', (select count(*) from profiles),
+    'secured', (select count(*) from auth.users where coalesce(is_anonymous, false) = false),
+    'active_1', (select count(distinct user_id) from app_opens where day >= current_date),
+    'active_7', (select count(distinct user_id) from app_opens where day >= current_date - 6),
+    'active_30', (select count(distinct user_id) from app_opens where day >= current_date - 29),
+    'intro_30', (select coalesce(sum(n), 0) from private.app_counters where kind = 'intro' and day >= current_date - 29),
+    'onboarded_30', (select coalesce(sum(n), 0) from private.app_counters where kind = 'onboarded' and day >= current_date - 29),
+    'retention', ret,
+    'watered_7', (select count(*) from waterings where day >= current_date - 6),
+    'waterers_7', (select count(distinct user_id) from waterings where day >= current_date - 6),
+    'drops_7', (select count(*) from drops where created_at >= now() - interval '7 days'),
+    'groups', (select count(*) from groups),
+    'stages', (
+      select json_build_object(
+        'seed', count(*) filter (where coalesce(flame, 0) < 7), 'sprout', count(*) filter (where flame >= 7 and flame < 30),
+        'shrub', count(*) filter (where flame >= 30 and flame < 90), 'tree', count(*) filter (where flame >= 90 and flame < 180),
+        'oak', count(*) filter (where flame >= 180 and flame < 365), 'world', count(*) filter (where flame >= 365))
+      from profiles where flame_date >= current_date - 2
+    )
+  );
+end $$;
+
+revoke execute on function public.sync_waterings(date, date[]), public.are_close(uuid, uuid), public.send_drop(uuid, date),
+  public.take_drops(), public.group_tree(uuid, date), public.app_open(date), public.grow_stats(), public.app_ping(text) from public, anon;
+grant execute on function public.sync_waterings(date, date[]), public.are_close(uuid, uuid), public.send_drop(uuid, date),
+  public.take_drops(), public.group_tree(uuid, date), public.app_open(date), public.grow_stats() to authenticated;
+-- Compteurs d'onboarding : appelés avant la création du compte.
+grant execute on function public.app_ping(text) to anon, authenticated;

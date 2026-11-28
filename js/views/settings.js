@@ -13,6 +13,10 @@ import { editGoal, goalList } from '../components/goal-editor.js';
 import { doneSessions } from '../core/store.js';
 import { cleanWidgets } from '../core/prefs.js';
 import { foldGroup } from '../components/fold.js';
+import { accountBody } from '../components/account.js';
+import { account } from '../core/cloud.js';
+import { adminStats } from '../core/social.js';
+import { openStats } from '../components/stats-sheet.js';
 
 export default function settingsView(root) {
   const st = state.settings;
@@ -135,10 +139,35 @@ export default function settingsView(root) {
       has('nutrition') && row('Calories', 'Atteint à ±10 %', goalInput('kcal', 'kcal')),
       has('nutrition') && row('Protéines', 'Minimum', goalInput('prot', 'g', '72px')),
       has('steps') && row('Pas', 'Objectif du jour', goalInput('steps', 'pas')),
-      has('training') && row('Séances minimum par semaine', state.settings.flame.includes('training') ? 'En dessous, la semaine fait faner ta plante (sauf engrais)' : 'Objectif de la semaine', stepper({ value: g.minSessions || 3, step: 1, min: 1, max: 7, format: (v) => String(v), onChange: (v) => { updateSettings({ goals: { minSessions: v } }); dailyFold.setSub(dailySub()); } }))),
+      has('training') && row('Séances minimum par semaine', state.settings.flame.includes('training') ? 'En dessous, ta plante perd un stade (sauf engrais)' : 'Objectif de la semaine', stepper({ value: g.minSessions || 3, step: 1, min: 1, max: 7, format: (v) => String(v), onChange: (v) => { updateSettings({ goals: { minSessions: v } }); dailyFold.setSub(dailySub()); } }))),
   }) : null;
 
+  const accountSub = () => (account() ? `Sécurisé · ${account().email}` : 'Lié à ce téléphone : ajoute ton e-mail');
+  let accountFold;
+  // Tableau de bord des statistiques : visible seulement pour l'administrateur (réponse vide sinon).
+  const statsRow = h('div');
+  const aboutBody = () => {
+    adminStats().then((s) => {
+      if (!s) return;
+      statsRow.replaceChildren(h('button', { class: 'row', onClick: () => openStats(s) }, icon('chart', 20),
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Statistiques de Grow'), h('div', { class: 'row-sub' }, 'Rétention, onboarding, plantes')),
+        icon('chevron', 18, 'chev')));
+    });
+    return [
+      h('div', { class: 'list' },
+        row('Version', null, h('span', { class: 'row-end' }, VERSION)),
+        row('Mode', null, h('span', { class: 'row-end' }, isStandalone() ? 'App installée' : 'Navigateur')),
+        row('Stockage', `${fmtNum(state.sessions.length)} séances · ${fmtNum(state.days.size)} jours`, h('span', { class: 'row-end', style: { fontSize: '12.5px' } }, persistInfo)),
+        row('Statistiques anonymes', 'Aide à améliorer Grow : seulement les jours d’ouverture et d’arrosage, jamais ce que tu notes', toggle(st.analytics !== false, (v) => updateSettings({ analytics: v }), 'Statistiques anonymes'))),
+      statsRow,
+    ];
+  };
+
   const page = h('div', { class: 'page fold-page' },
+    accountFold = fold({
+      id: 'account', icon: 'cloud', color: 'var(--water)', title: 'Mon compte', sub: accountSub(),
+      body: () => accountBody({ onChange: () => accountFold.setSub(accountSub()) }),
+    }),
     h('button', { class: 'fold-head link', onClick: () => navigate('/profile') },
       h('span', { class: 'card-icon', style: { '--c': 'var(--accent)' } }, icon('user', 18)),
       h('span', { class: 'fold-txt' }, h('b', null, 'Profil, thème et accueil'), h('span', { class: 'fold-sub' }, 'Prénom, code ami, widgets, arrosage, routines')),
@@ -166,15 +195,14 @@ export default function settingsView(root) {
           h('button', { class: 'row', onClick: doExport }, icon('download', 20), h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Exporter une sauvegarde'), backupInfo)),
           h('button', { class: 'row', onClick: () => fileInput.click() }, icon('upload', 20), h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Restaurer une sauvegarde'), h('div', { class: 'row-sub' }, 'Depuis un fichier .json')))),
         h('p', { class: 'faint', style: { fontSize: '12.5px', margin: '0 4px', lineHeight: 1.5 } },
-          'Tes données restent sur ce téléphone. Seuls ton prénom, ton code ami, tes messages et (si tu l’actives) ton humeur du jour et ta dernière séance passent par le serveur des amis. Exporte régulièrement une sauvegarde (dans Fichiers ou iCloud Drive) pour ne rien perdre en cas de changement de téléphone : elle contient aussi l’accès à ton compte ami (amis, discussions), garde-la pour toi.'),
+          account()
+            ? 'Ton compte est sécurisé : une sauvegarde en ligne part automatiquement (voir « Mon compte »). Tu peux aussi exporter un fichier, par exemple dans Fichiers ou iCloud Drive.'
+            : 'Tes données restent sur ce téléphone. Seuls ton prénom, ton code ami, tes messages, tes jours arrosés et (si tu l’actives) ton humeur du jour et ta dernière séance passent par le serveur. Pour ne rien perdre, sécurise ton compte avec ton e-mail (« Mon compte ») ou exporte régulièrement un fichier : il contient aussi l’accès à ton compte ami, garde-le pour toi.'),
       ],
     }),
     fold({
       id: 'about', icon: 'info', color: 'var(--text-3)', title: 'À propos', sub: `Grow ${VERSION}`,
-      body: () => h('div', { class: 'list' },
-        row('Version', null, h('span', { class: 'row-end' }, VERSION)),
-        row('Mode', null, h('span', { class: 'row-end' }, isStandalone() ? 'App installée' : 'Navigateur')),
-        row('Stockage', `${fmtNum(state.sessions.length)} séances · ${fmtNum(state.days.size)} jours`, h('span', { class: 'row-end', style: { fontSize: '12.5px' } }, persistInfo))),
+      body: aboutBody,
     }),
     fileInput);
 

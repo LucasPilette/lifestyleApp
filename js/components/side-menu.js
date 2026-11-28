@@ -9,12 +9,13 @@ import { inboxCount } from '../core/social.js';
 import { avatarEl } from './avatar.js';
 import { logoMark } from './plant.js';
 import { VERSION } from '../version.js';
+import { isUnlocked, openLocked, lockBadge } from './unlock.js';
 
 const ITEMS = [
   { path: '/profile', icon: 'user', label: 'Profil', sub: 'Code ami, thème, accueil, arrosage', c: 'var(--accent)' },
   { path: '/friends', icon: 'users', label: 'Amis', sub: 'Ajouter, discuter', c: 'var(--c-mood)', badge: true },
   { path: '/history', icon: 'history', label: 'Historique', sub: 'Séances passées et progression', c: 'var(--c-prot)' },
-  { path: '/goals', icon: 'trophy', label: 'Objectifs', sub: 'Poids, sommeil, charges…', c: 'var(--c-weight)' },
+  { path: '/goals', icon: 'trophy', label: 'Objectifs', sub: 'Poids, sommeil, charges…', c: 'var(--c-weight)', unlock: 'goals' },
   { path: '/settings', icon: 'sliders', label: 'Paramètres', sub: 'Séance, objectifs du jour, sauvegarde', c: 'var(--c-sleep)' },
 ];
 
@@ -36,12 +37,14 @@ export function openSideMenu() {
           h('span', { class: 'drawer-user' }, state.settings.friendCode ? `Code ami · ${formatFriendCode(state.settings.friendCode)}` : 'Grow'))),
       h('button', { class: 'icon-btn', 'aria-label': 'Fermer le menu', onClick: () => close() }, icon('x'))),
     h('div', { class: 'drawer-list' },
-      ITEMS.map((it) =>
-        h('button', { class: 'drawer-item', style: { '--c': it.c }, onClick: () => { close(); navigate(it.path); } },
-          h('span', { class: 'card-icon' }, icon(it.icon, 18)),
-          h('span', { class: 'drawer-txt' }, h('b', null, it.label), h('span', null, it.sub)),
+      ITEMS.map((it) => {
+        const locked = it.unlock && !isUnlocked(it.unlock);
+        return h('button', { class: `drawer-item ${locked ? 'locked' : ''}`, style: { '--c': it.c }, onClick: () => { close(); if (locked) openLocked(it.unlock); else navigate(it.path); } },
+          h('span', { class: 'card-icon' }, icon(it.icon, 18), locked ? lockBadge() : null),
+          h('span', { class: 'drawer-txt' }, h('b', null, it.label), h('span', null, locked ? 'Bientôt débloqués' : it.sub)),
           it.badge ? badge : null,
-          icon('chevron', 18, 'chev')))),
+          icon('chevron', 18, 'chev'));
+      })),
     h('div', { class: 'drawer-foot' }, logoMark(18), `Grow · ${VERSION}`),
   ], { label: 'Menu principal' });
 }

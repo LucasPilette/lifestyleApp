@@ -2,7 +2,7 @@
 // Le bloc ci-dessous est régénéré par `node tools/release.mjs` à chaque publication.
 
 // <generated>
-const VERSION = '2026.11.28-be1cccd';
+const VERSION = '2026.11.29-5254655';
 const ASSETS = [
   "./",
   "./css/app.css",
@@ -12,6 +12,7 @@ const ASSETS = [
   "./icons/icon-512.png",
   "./icons/logo.svg",
   "./index.html",
+  "./js/components/account.js",
   "./js/components/avatar.js",
   "./js/components/calendar.js",
   "./js/components/chart.js",
@@ -20,13 +21,17 @@ const ASSETS = [
   "./js/components/goal-editor.js",
   "./js/components/plant.js",
   "./js/components/prefs-ui.js",
+  "./js/components/recap-sheet.js",
   "./js/components/ring.js",
   "./js/components/session-editor.js",
   "./js/components/share-detail.js",
   "./js/components/share-sheet.js",
   "./js/components/side-menu.js",
+  "./js/components/stats-sheet.js",
   "./js/components/tour.js",
+  "./js/components/unlock.js",
   "./js/config.js",
+  "./js/core/cloud.js",
   "./js/core/date.js",
   "./js/core/db.js",
   "./js/core/dom.js",
@@ -40,6 +45,7 @@ const ASSETS = [
   "./js/core/prefs.js",
   "./js/core/program.js",
   "./js/core/push.js",
+  "./js/core/recap.js",
   "./js/core/router.js",
   "./js/core/share.js",
   "./js/core/social.js",
@@ -48,6 +54,7 @@ const ASSETS = [
   "./js/core/theme.js",
   "./js/core/training.js",
   "./js/core/ui.js",
+  "./js/core/unlocks.js",
   "./js/core/util.js",
   "./js/data/seed.js",
   "./js/main.js",

@@ -41,7 +41,7 @@ function trainingSentence(wk, plant) {
  * @param {boolean} isToday
  * @param {object|null} wk weekTraining, ou null si les séances ne comptent pas
  * @param {{ hour?: number, streak?: number, stage?: object, next?: object|null, toNext?: number }} opts
- *   heure actuelle et plante (voir growth) : jours arrosés d'affilée, stade, prochain stade et jours restants
+ *   heure actuelle et plante (voir growth) : jours de croissance, stade, prochain stade et jours restants
  */
 export function greetingMessage(c, isToday, wk, { hour = 12, streak = 0, stage = STAGES[0], next = null, toNext = 0 } = {}) {
   const missing = c.items.filter((i) => !i.ok).map(natural);
@@ -55,7 +55,7 @@ export function greetingMessage(c, isToday, wk, { hour = 12, streak = 0, stage =
   if (!c.items.length) return training || 'Belle journée à toi ✨';
   if (c.perfect) {
     if (next && toNext > 0 && toNext <= 3) return withTraining(`${cap(plant)} devient ${next.une} dans ${daysLabel(toNext)} 🌱`);
-    return withTraining(streak > 1 ? `${streak} jours d’affilée, ${plant} grandit 💧` : 'Journée réussie, ta graine est arrosée 💧');
+    return withTraining(streak > 1 ? `${cap(plant)} a ${streak} jours et grandit 💧` : 'Journée réussie, ta graine est arrosée 💧');
   }
   const evening = hour >= 18;
   if (c.done === 0) {

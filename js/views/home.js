@@ -6,16 +6,19 @@ import { state, getDay, setDayField, setDayFields, setDayCustom, activeSession, 
 import { todayKey, addDays, formatLong, formatCompact, formatShort, weekStart, dateKey, agoLabel, formatWeekday } from '../core/date.js';
 import { METRICS, MOODS, meetsGoal, dayChecklist, weekTraining, weightRequired, lastValueBefore } from '../core/metrics.js';
 import { growth, STAGES } from '../core/growth.js';
-import { openPlantSheet, celebrateStage, introduceGrow } from '../components/plant.js';
+import { openPlantSheet, celebrateStage, introduceGrow, planetScene, PLANET_LIFE } from '../components/plant.js';
+import { openRecap } from '../components/recap-sheet.js';
+import { recapWeek } from '../core/recap.js';
+import { isUnlocked, openLocked, checkUnlocks, lockBadge, upcomingUnlock } from '../components/unlock.js';
 import { plantCard } from '../core/share.js';
 import { openSendToSheet } from '../components/share-sheet.js';
 import { navigate } from '../core/router.js';
 import { fmtNum, fmtClock, fmtSleep, parseNum } from '../core/format.js';
 import { debounce } from '../core/util.js';
-import { toast, sheet } from '../core/ui.js';
+import { toast, sheet, toastQueue, sheetOpen } from '../core/ui.js';
 import { allWidgets, cleanWidgets, flameRules, toggleHabit, habitsComplete, reconcileHabits, CUSTOM_KINDS, customDone, customSummary, toggleCustomItem } from '../core/prefs.js';
 import { startTour } from '../components/tour.js';
-import { inboxCount } from '../core/social.js';
+import { inboxCount, takeDrops } from '../core/social.js';
 import { habitsEditor } from '../components/prefs-ui.js';
 import { haptic } from '../core/feedback.js';
 import { dayRings } from '../components/ring.js';
@@ -120,26 +123,39 @@ export default function home(root, dateParam) {
   };
   const showPlant = () => {
     const c = dayChecklist(state.days, today, rules.items, rules.custom);
-    openPlantSheet(growth(state.days, today, streakOpts()), { rules: waterRuleText(), todo: todoText(c) });
+    const g = growth(state.days, today, streakOpts());
+    openPlantSheet(g, { rules: waterRuleText(), todo: todoText(c), onRecap: () => openRecap(), unlock: upcomingUnlock(g.watered.size) });
   };
+  // La planète de l'histoire, sous les widgets : elle reprend vie au fil des stades.
+  const planet = h('button', { class: 'home-planet', onClick: () => showPlant() });
+  let planetStage = null;
   const ringBox = h('button', { class: 'ring-box', onClick: showPlant });
   let wasWatered = null;
   /** Nouvelles de la plante (une fois chacune) : nouveau stade, engrais gagné ou utilisé, plante fanée. */
   const plantNews = (g) => {
     const lastSaved = [...g.saved, ...g.savedWeeks].sort().pop() || null;
-    const now = { stage: g.index, fert: g.fertilizer, saved: lastSaved, wilted: g.wilted };
+    const now = { stage: g.index, fert: g.fertilizer, saved: lastSaved, wilted: g.wilted, comeback: g.comebackAt };
+    // Seuls les événements récents méritent un message (l'historique est rejoué avec les règles actuelles).
+    const recent = (k) => !!k && k >= addDays(today, -3);
     const seen = state.meta.plant;
     if (seen && JSON.stringify(seen) === JSON.stringify(now)) return;
     updateMeta({ plant: now });
     if (!seen || !state.meta.help?.grow) return; // première fois : la présentation de Grow s'en charge
     if (g.index > seen.stage) {
       celebrateStage(g, { onShare: () => openSendToSheet(plantCard(g), { title: 'Partager ma plante' }) });
-    } else if (lastSaved && lastSaved !== seen.saved) {
+    } else if (g.comebackAt && g.comebackAt !== seen.comeback && recent(g.comebackAt)) {
+      toast('💪 Retour en force : 3 jours arrosés d’affilée après ta chute, un engrais offert !', { duration: 5000 });
+    } else if (lastSaved && lastSaved !== seen.saved && recent(lastSaved)) {
       toast(`🌾 Un engrais a rattrapé ton oubli : ${g.stage.ta} continue de pousser.`, { duration: 5000 });
     } else if (g.fertilizer > seen.fert) {
       toast('🌾 +1 engrais ! Si tu oublies un jour, il le rattrapera.', { duration: 4500 });
-    } else if (g.wilted && g.wilted !== seen.wilted && g.streak < STAGES[1].min) {
-      toast('Ta plante a fané… Une nouvelle graine est plantée : à toi de l’arroser 🌰', { duration: 5000 });
+    } else if (g.fall && g.wilted !== seen.wilted && recent(g.wilted)) {
+      const from = STAGES.find((s) => s.id === g.fall.from);
+      const to = STAGES.find((s) => s.id === g.fall.to);
+      toast(from === to
+        ? 'Un jour sans arrosage : ta graine repart de zéro 🌰 Chaque journée réussie la fait pousser.'
+        : `🍂 Un jour sans arrosage ni engrais : ${from.ta} est ${from.ta.startsWith('ta ') ? 'redevenue' : 'redevenu'} ${to.une}. Chaque journée réussie la fait repousser.`,
+      { duration: 6000 });
     }
   };
   const hour = new Date().getHours();
@@ -158,7 +174,7 @@ export default function home(root, dateParam) {
     fertPill.classList.toggle('empty', !g.fertilizer);
     fertPill.setAttribute('aria-label', `${g.fertilizer} engrais en réserve : ouvrir ta plante`);
     ringBox.classList.toggle('perfect', c.perfect);
-    ringBox.setAttribute('aria-label', `${g.stage.name}, ${n} jour${n > 1 ? 's' : ''} arrosé${n > 1 ? 's' : ''} d’affilée${g.fertilizer ? `, ${g.fertilizer} engrais` : ''}. Saisies ${c.done} sur ${c.items.length}${hasTraining ? `, ${wk.count} séances sur ${minSessions} cette semaine` : ''}. Ouvrir ta plante`);
+    ringBox.setAttribute('aria-label', `${g.stage.name}, ${n} jour${n > 1 ? 's' : ''} de croissance${g.fertilizer ? `, ${g.fertilizer} engrais` : ''}. Saisies ${c.done} sur ${c.items.length}${hasTraining ? `, ${wk.count} séances sur ${minSessions} cette semaine` : ''}. Ouvrir ta plante`);
     // Arrosée à l'instant : petite éclaboussure
     if (wasWatered === false && g.todayDone) {
       ringBox.classList.remove('splash');
@@ -167,12 +183,24 @@ export default function home(root, dateParam) {
       haptic();
     }
     wasWatered = g.todayDone;
-    // Semaine de démarrage : elle ne fait jamais faner la plante, inutile d'alerter.
+    if (planetStage !== g.index) {
+      planetStage = g.index;
+      planet.replaceChildren(planetScene(g.index), h('span', { class: 'home-planet-cap' }, h('b', null, 'Ta planète'), ` · ${PLANET_LIFE[g.index]}`));
+      planet.setAttribute('aria-label', `Ta planète : ${PLANET_LIFE[g.index]}. Ouvrir ta plante`);
+    }
+    // Semaine de démarrage : elle ne fait jamais perdre de stade, inutile d'alerter.
     const grace = streakOpts().graceUntil;
     const graceWeek = grace && weekStart(date) <= weekStart(grace);
     message.textContent = greetingMessage(c, isToday, rules.weekly && !graceWeek ? wk : null,
       { hour: new Date().getHours(), streak: n, stage: g.stage, next: g.next, toNext: g.toNext });
-    if (isToday && state.meta.onboarded) plantNews(g);
+    if (isToday && state.meta.onboarded) {
+      plantNews(g);
+      if (checkUnlocks(g).includes('goals')) {
+        const locked = document.querySelector('.dock-btn.goals.locked');
+        locked?.replaceWith(h('button', { class: 'dock-btn goals', onClick: () => navigate('/goals') },
+          h('span', { class: 'dock-ic' }, icon('trophy', 22)), h('span', { class: 'dock-label' }, 'Objectifs')));
+      }
+    }
   });
 
   const page = h('main', { class: 'page home-page' }, greet);
@@ -192,8 +220,13 @@ export default function home(root, dateParam) {
     page.append(b);
   }
 
+  // Déblocages déjà gagnés (jours arrosés atteints) : pris en compte avant de dessiner les widgets et la barre du bas
+  if (isToday && state.meta.onboarded) checkUnlocks(growth(state.days, today, streakOpts()));
+
   // --- Rubrique repliable ---
-  function rubric({ id, color, iconName, emoji, title, summary, done, alert, chartTo, body, open }) {
+  function rubric({ id, color, iconName, emoji, title, summary, done, alert, chartTo: chartPath, body, open }) {
+    // Courbes : débloquées après quelques jours arrosés pour un nouveau compte
+    const chartTo = isUnlocked('charts') ? chartPath : null;
     const key = `rubric:${id}`;
     const stored = sessionStorage.getItem(key);
     let isOpen = stored != null ? stored === '1' : !!open;
@@ -523,7 +556,7 @@ export default function home(root, dateParam) {
 
   for (const id of widgets) if (builders[id]) page.append(builders[id]());
   // « + » sous le dernier widget : créer un widget ou en ajouter un prêt à l'emploi
-  page.append(h('button', { class: 'add-widget', onClick: () => navigate('/widgets/new') }, icon('plus', 20), 'Ajouter un widget'));
+  page.append(h('button', { class: 'add-widget', onClick: () => navigate('/widgets/new') }, icon('plus', 20), 'Ajouter un widget'), planet);
 
 
   // --- Barre du bas : amis, s'entraîner (si l'entraînement est suivi), objectifs ---
@@ -540,8 +573,11 @@ export default function home(root, dateParam) {
           onClick: () => navigate(active ? '/workout' : '/train'),
         }, icon(active ? 'play' : 'dumbbell', 22), h('span', { class: 'dock-main-txt' }, h('b', null, active ? 'Reprendre' : 'S’entraîner'), active ? trainSub : null))
       : null,
-    h('button', { class: 'dock-btn goals', onClick: () => navigate('/goals') },
-      h('span', { class: 'dock-ic' }, icon('trophy', 22)), h('span', { class: 'dock-label' }, 'Objectifs')));
+    isUnlocked('goals')
+      ? h('button', { class: 'dock-btn goals', onClick: () => navigate('/goals') },
+        h('span', { class: 'dock-ic' }, icon('trophy', 22)), h('span', { class: 'dock-label' }, 'Objectifs'))
+      : h('button', { class: 'dock-btn goals locked', 'aria-label': 'Objectifs, bientôt débloqués', onClick: () => openLocked('goals') },
+        h('span', { class: 'dock-ic' }, icon('trophy', 22), lockBadge()), h('span', { class: 'dock-label' }, 'Objectifs')));
   let timer;
   if (active) {
     const tick = () => { trainSub.textContent = fmtClock((Date.now() - active.startedAt) / 1000); };
@@ -556,6 +592,31 @@ export default function home(root, dateParam) {
 
   refresh();
   root.append(h('div', { class: 'home-bg', 'aria-hidden': 'true' }), h('div', { class: 'view has-cta' }, header, page), dock);
+
+  // Gouttes reçues de tes amis depuis la dernière ouverture
+  if (isToday && state.meta.onboarded) {
+    takeDrops().then((list) => {
+      if (!list.length || !document.body.contains(dock)) return;
+      const names = [...new Set(list.map((x) => x.name || 'Un ami'))];
+      const who = names.length > 2 ? `${names.slice(0, 2).join(', ')} et ${names.length - 2} autre${names.length > 3 ? 's' : ''}` : names.join(' et ');
+      toastQueue(`💧 ${who} ${names.length > 1 ? 't’ont envoyé des gouttes' : 't’a envoyé une goutte'} pour t’encourager. À toi d’arroser !`, { duration: 5000 });
+      haptic();
+    }).catch(() => {});
+  }
+
+  // Bilan de la semaine : le dimanche soir, ou au retour lundi et mardi (une fois par semaine)
+  const hourNow = new Date().getHours();
+  const recapWs = recapWeek(today, hourNow);
+  const dow = new Date().getDay(); // 0 dimanche, 1 lundi, 2 mardi
+  const created = state.meta.createdAt ? dateKey(new Date(state.meta.createdAt)) : today;
+  if (isToday && state.meta.onboarded && state.meta.tourDone && state.meta.help?.grow && state.meta.recapSeen !== recapWs
+    && ((dow === 0 && hourNow >= 18) || dow === 1 || dow === 2) && created <= addDays(recapWs, 5)) {
+    setTimeout(() => {
+      if (!document.body.contains(dock) || sheetOpen()) return;
+      updateMeta({ recapSeen: recapWs });
+      openRecap(recapWs);
+    }, 1600);
+  }
 
   // Tutoriel à la première ouverture (après l'onboarding)
   if (isToday && state.meta.onboarded && state.meta.tourDone && !state.meta.help?.grow) {
@@ -584,14 +645,18 @@ export default function home(root, dateParam) {
 function homeTour() {
   return [
     { sel: '.ring-box', title: 'Ta graine 🌰', text: 'Chaque journée réussie l’arrose 💧 et la fait grandir : pousse à 7 jours, arbuste à 1 mois, arbre à 3 mois, chêne à 6 mois, arbre-monde à 1 an. L’anneau montre ta journée ; touche-le pour voir ta plante.' },
-    { sel: '.fert-pill', title: 'L’engrais 🌾', text: 'Tu en as 2 pour commencer, ici. Un jour oublié ? Un engrais le rattrape tout seul et ta plante ne fane pas. Chaque semaine parfaite (7 jours arrosés) t’en redonne un, 3 au plus. Sans engrais, elle fane et repart d’une graine.' },
-    { sel: '.home-page .rubric', title: 'Tes widgets', text: 'Touche un widget pour saisir ta journée. La pastille cochée indique que c’est fait ; l’icône de courbe ouvre ton suivi.' },
+    { sel: '.fert-pill', title: 'L’engrais 🌾', text: 'Tu en as 2 pour commencer, ici. Un jour oublié ? Un engrais le rattrape tout seul et ta plante ne fane pas. Chaque semaine parfaite (7 jours arrosés) t’en redonne un, 3 au plus. Sans engrais, elle perd un stade : un arbre-monde redevient un chêne.' },
+    { sel: '.home-page .rubric', title: 'Tes widgets', text: isUnlocked('charts')
+      ? 'Touche un widget pour saisir ta journée. La pastille cochée indique que c’est fait ; l’icône de courbe ouvre ton suivi.'
+      : 'Touche un widget pour saisir ta journée. La pastille cochée indique que c’est fait. Après 3 jours arrosés, tu débloques les courbes 📈' },
     { sel: '.add-widget', title: 'Crée tes widgets', text: 'Liste à cocher, oui / non, émoji, chiffre ou texte : ajoute ce que tu veux suivre, et choisis s’il arrose ta graine.' },
     { sel: '.day-label', title: 'Le calendrier', text: 'Touche la date pour voir le mois : les jours arrosés 💧 et ce que tu as noté. Les flèches passent d’un jour à l’autre.' },
     { sel: '.top-left .icon-btn', title: 'Le menu', text: 'Ton profil (code ami, thème, widgets, ce qui arrose ta graine, rappels), tes amis, l’historique et les paramètres.' },
     { sel: '.dock-btn.chat', title: 'Tes amis', text: 'Ajoute tes amis avec leur code à 6 chiffres, discutez et regardez vos plantes pousser.' },
     { sel: '.dock-main', title: 'S’entraîner', text: 'Lance une séance : charges proposées, minuteur de repos, records. Pas encore de programme ? Le coach IA t’en crée un en une minute.' },
-    { sel: '.dock-btn.goals', title: 'Tes objectifs', text: 'Fixe-toi des objectifs sur tes widgets (moyenne, dernière valeur, régularité) et suis ta progression.' },
+    { sel: '.dock-btn.goals', title: 'Tes objectifs', text: isUnlocked('goals')
+      ? 'Fixe-toi des objectifs sur tes widgets (moyenne, dernière valeur, régularité) et suis ta progression.'
+      : 'Ils se débloquent après 5 jours arrosés : tu pourras te fixer des objectifs sur tes widgets et suivre ta progression. Les groupes suivent à 7 jours 👥' },
   ];
 }
 

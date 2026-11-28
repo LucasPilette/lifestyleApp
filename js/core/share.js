@@ -64,8 +64,10 @@ function cleanChart(c) {
 /** Carte nettoyée (les cartes reçues viennent d'un autre téléphone : on ne leur fait pas confiance). */
 export function cleanCard(p) {
   if (!p || typeof p !== 'object') return null;
-  const type = ['flame', 'goal', 'pr', 'session', 'stat', 'template', 'program', 'chart'].includes(p.type) ? p.type : 'stat';
+  const type = ['flame', 'goal', 'pr', 'session', 'stat', 'template', 'program', 'chart', 'recap'].includes(p.type) ? p.type : 'stat';
   const extra = {};
+  // Bilan de la semaine : les 7 jours (w arrosé, s engrais, m oublié, f à venir, n avant le début)
+  if (Array.isArray(p.week)) extra.week = p.week.slice(0, 7).map((d) => (typeof d === 'string' && d.length === 1 && 'wsmfn'.includes(d) ? d : 'n'));
   if (p.session) {
     const s = cleanTemplate(p.session);
     if (s) {
@@ -105,14 +107,28 @@ function card(type, emoji, title, value, sub = '', color = '', lines = [], extra
   return { payload, body: `${emoji} ${title} : ${value}${sub ? ` (${sub})` : ''}` };
 }
 
-/** Ma plante (type « flame » gardé pour les anciennes versions de l'app). `g` : growth() ou nombre de jours d'affilée. */
+/** Ma plante (type « flame » gardé pour les anciennes versions de l'app). `g` : growth() ou nombre de jours de croissance. */
 export function plantCard(g) {
   const n = Math.max(0, Math.round(typeof g === 'number' ? g : g?.streak || 0));
   const st = stageOf(n);
   const next = STAGES[STAGES.indexOf(st) + 1];
   if (!n) return card('flame', st.emoji, 'Ma graine', 'à arroser aujourd’hui', 'motive-moi !', '#ff8a52');
-  return card('flame', st.emoji, st.ta.replace(/^ta /, 'Ma ').replace(/^ton /, 'Mon '), `${daysLabel(n)} d’affilée`,
+  return card('flame', st.emoji, st.ta.replace(/^ta /, 'Ma ').replace(/^ton /, 'Mon '), `${daysLabel(n)} de croissance`,
     next ? `${next.name.toLowerCase()} dans ${daysLabel(next.min - n)}` : 'la vie est revenue 🌍', '#ff8a52');
+}
+
+/** Bilan de la semaine (voir recap.weekRecap). */
+export function recapCard(r) {
+  const lines = [];
+  if (r.weekly || r.sessions) lines.push(`💪 ${r.sessions} séance${r.sessions > 1 ? 's' : ''}${r.weekly ? ` sur ${r.minSessions}` : ''}`);
+  if (r.records) lines.push(`👑 ${r.records} record${r.records > 1 ? 's' : ''} battu${r.records > 1 ? 's' : ''}`);
+  if (r.sleep != null) lines.push(`🌙 ${fmtSleep(Math.round(r.sleep))} de sommeil en moyenne`);
+  if (r.steps != null) lines.push(`👟 ${fmtNum(Math.round(r.steps))} pas par jour`);
+  if (r.mood != null) lines.push(`🙂 humeur ${fmtNum(r.mood, 1)}/5`);
+  if (r.saved) lines.push(`🌾 ${r.saved} engrais utilisé${r.saved > 1 ? 's' : ''}`);
+  const over = r.complete ? 7 : Math.max(r.counted, r.watered);
+  return card('recap', r.to.emoji, 'Ma semaine', `${r.watered}/${over} jours arrosés`,
+    `${r.to.name} · ${daysLabel(r.after)} de croissance`, 'var(--water)', lines, { week: r.week });
 }
 
 /** Objectif évalué (voir goals.evaluateGoal). */

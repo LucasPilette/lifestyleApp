@@ -130,6 +130,100 @@ export function logoMark(size = 40, cls = '') {
   </svg>`, `logo-mark ${cls}`);
 }
 
+// --- La planète qui reprend vie -------------------------------------------------------------
+// Horizon de la planète de l'histoire : désert au départ, puis herbe, buissons et mare, arbres et nuages,
+// forêt et oiseaux, jusqu'à l'atmosphère de l'arbre-monde. Chaque stade ajoute sa part (et en perdre un l'enlève).
+
+/** Ce que chaque stade fait apparaître sur la planète (fiche de la plante). */
+export const PLANET_LIFE = [
+  'une planète endormie, où plus rien ne pousse',
+  'les premiers brins d’herbe',
+  'des buissons et une mare',
+  'des arbres et des nuages',
+  'une forêt, des fleurs et des oiseaux',
+  'une atmosphère : la vie est revenue',
+];
+
+const PX = 200;
+const PY = 360;
+const PRX = 520;
+const PRY = 200;
+/** Hauteur de l'horizon à l'abscisse x (haut de l'ellipse de la planète). */
+const hy = (x) => PY - PRY * Math.sqrt(Math.max(0, 1 - ((x - PX) / PRX) ** 2));
+const r1 = (v) => Math.round(v * 10) / 10;
+
+const tuft = (x) => {
+  const y = hy(x) + 1;
+  return `<path d="M${x - 3} ${y}q1 -6 -1 -9M${x} ${y}q0 -8 1 -11M${x + 3} ${y}q1 -5 3 -8" fill="none" style="stroke: var(--accent)" stroke-opacity="0.75" stroke-width="1.4" stroke-linecap="round"/>`;
+};
+const bush = (id, x, s = 1) => {
+  const y = hy(x) + 2;
+  return `<g transform="translate(${x} ${r1(y)}) scale(${s})"><circle cx="-6" cy="-5" r="6" fill="url(#pl${id})"/><circle cx="5" cy="-6" r="7" fill="url(#pl${id})"/><circle cx="0" cy="-10" r="6" fill="url(#pl${id})"/></g>`;
+};
+const tree = (id, x, s = 1) => {
+  const y = hy(x) + 2;
+  return `<g transform="translate(${x} ${r1(y)}) scale(${s})">
+    <path d="M-1.8 0L-1.2 -18L1.2 -18L1.8 0Z" fill="#8a5a44"/>
+    <circle cx="0" cy="-26" r="10" style="fill: color-mix(in srgb, var(--accent) 62%, #000)"/>
+    <circle cx="-6" cy="-22" r="7" fill="url(#pl${id})"/><circle cx="6" cy="-23" r="7.5" fill="url(#pl${id})"/><circle cx="0" cy="-29" r="8.5" fill="url(#pl${id})"/>
+  </g>`;
+};
+const pine = (id, x, s = 1) => {
+  const y = hy(x) + 2;
+  return `<g transform="translate(${x} ${r1(y)}) scale(${s})"><path d="M-1.5 0L-1 -8L1 -8L1.5 0Z" fill="#8a5a44"/><path d="M0 -34L10 -8L-10 -8Z" fill="url(#pl${id})"/></g>`;
+};
+const flower = (x, c) => `<circle cx="${x}" cy="${r1(hy(x) - 2)}" r="1.8" style="fill: ${c}"/>`;
+const cloud = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})" class="pl-cloud" style="fill: rgb(var(--hi) / 0.1)">
+  <ellipse cx="0" cy="0" rx="16" ry="6"/><ellipse cx="-7" cy="-4" rx="8" ry="6"/><ellipse cx="6" cy="-5" rx="9" ry="7"/></g>`;
+const bird = (x, y, s = 1) => `<path d="M${x - 5 * s} ${y}q${2.5 * s} ${-3 * s} ${5 * s} 0q${2.5 * s} ${-3 * s} ${5 * s} 0" fill="none" style="stroke: rgb(var(--hi) / 0.45)" stroke-width="1.2" stroke-linecap="round" class="pl-bird"/>`;
+const star = (x, y, r, i) => `<circle cx="${x}" cy="${y}" r="${r}" style="fill: rgb(var(--hi) / 0.55); animation-delay: ${(i * 0.43).toFixed(2)}s" class="pl-star"/>`;
+
+/** Décor de la planète au stade `index` (0 = graine … 5 = arbre-monde). */
+export function planetScene(index = 0, { cls = '' } = {}) {
+  const id = `w${++uidN}`;
+  const i = Math.max(0, Math.min(5, index | 0));
+  const parts = [];
+  // Ciel : étoiles (moins visibles quand l'atmosphère revient), lueur, nuages, oiseaux
+  const stars = [[24, 30, 1.1], [70, 62, 0.8], [118, 22, 1], [176, 52, 0.7], [232, 18, 1.1], [286, 58, 0.8], [338, 28, 1], [378, 70, 0.7], [150, 92, 0.6], [262, 100, 0.6]];
+  parts.push(`<g opacity="${i >= 5 ? 0.45 : 1}">${stars.map(([x, y, r], k) => star(x, y, r, k)).join('')}</g>`);
+  if (i >= 5) parts.push(`<ellipse cx="200" cy="170" rx="300" ry="70" fill="url(#pa${id})"/>`);
+  if (i >= 3) parts.push(cloud(92, 104, 1), cloud(300, 88, 0.8));
+  if (i >= 5) parts.push(cloud(48, 70, 0.7));
+  if (i >= 4) parts.push(bird(250, 112), bird(266, 104, 0.8));
+  if (i >= 5) parts.push(bird(120, 84, 0.9), bird(136, 92, 0.7));
+  // Planète
+  parts.push(`<ellipse cx="${PX}" cy="${PY}" rx="${PRX}" ry="${PRY}" fill="url(#pg${id})"/>`);
+  parts.push(`<ellipse cx="${PX}" cy="${PY}" rx="${PRX}" ry="${PRY}" fill="none" style="stroke: var(--accent-2)" stroke-opacity="${0.22 + i * 0.05}" stroke-width="1.5"/>`);
+  if (i < 2) parts.push(`<ellipse cx="88" cy="186" rx="14" ry="3" style="fill: rgb(var(--hi) / 0.06)"/><ellipse cx="300" cy="183" rx="10" ry="2.4" style="fill: rgb(var(--hi) / 0.06)"/><ellipse cx="226" cy="190" rx="7" ry="1.8" style="fill: rgb(var(--hi) / 0.05)"/>`);
+  // Surface
+  if (i === 0) parts.push(`<circle cx="200" cy="${r1(hy(200) - 1)}" r="7" fill="url(#ps${id})"/><circle cx="200" cy="${r1(hy(200) - 2)}" r="2.2" fill="#ffd58c"/>`);
+  if (i >= 2) parts.push(`<ellipse cx="292" cy="${r1(hy(292) + 9)}" rx="26" ry="4.5" style="fill: var(--water)" opacity="0.45"/>`);
+  if (i >= 1) [40, 74, 128, 168, 236, 268, 330, 364].forEach((x) => parts.push(tuft(x)));
+  if (i >= 2) parts.push(bush(id, 104, 0.9), bush(id, 338, 1), bush(id, 222, 0.7));
+  if (i >= 3) parts.push(tree(id, 150, 0.9), tree(id, 254, 1), pine(id, 60, 0.8));
+  if (i >= 4) {
+    parts.push(pine(id, 30, 0.7), tree(id, 86, 0.75), pine(id, 312, 0.85), tree(id, 372, 0.8), tree(id, 190, 0.7));
+    [116, 138, 208, 244, 282, 352].forEach((x, k) => parts.push(flower(x, k % 2 ? 'var(--accent-2)' : '#ffe7b3')));
+  }
+  if (i >= 5) {
+    parts.push(tree(id, 200, 1.25), pine(id, 228, 0.7), tree(id, 16, 0.7), pine(id, 392, 0.75));
+    parts.push(`<g class="plant-fruits">${[[196, 133], [206, 128], [190, 125]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.8" fill="#ffe7b3"/>`).join('')}</g>`);
+  }
+  const sprout = i === 1 ? `<path d="M200 ${r1(hy(200))}v-9" style="stroke: var(--accent)" stroke-width="1.6" stroke-linecap="round"/><path d="M200 ${r1(hy(200) - 6)}q-7 -5 -10 0q5 4 10 0Z" fill="url(#pl${id})"/><path d="M200 ${r1(hy(200) - 8)}q7 -6 11 -1q-5 5 -11 1Z" fill="url(#pl${id})"/>` : '';
+  return svgEl(`<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="pl${id}" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" style="stop-color: var(--accent-2)"/><stop offset="1" style="stop-color: var(--accent)"/></linearGradient>
+      <linearGradient id="pg${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" style="stop-color: color-mix(in srgb, var(--accent) ${6 + i * 3}%, rgb(var(--bg-rgb)))"/>
+        <stop offset="0.35" style="stop-color: rgb(var(--bg-rgb))"/>
+      </linearGradient>
+      <radialGradient id="pa${id}" cx="0.5" cy="0.6" r="0.5"><stop offset="0" style="stop-color: var(--water); stop-opacity: 0.22"/><stop offset="1" style="stop-color: var(--water); stop-opacity: 0"/></radialGradient>
+      <radialGradient id="ps${id}" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ff8a52" stop-opacity="0.6"/><stop offset="1" stop-color="#ff8a52" stop-opacity="0"/></radialGradient>
+    </defs>
+    ${parts.join('')}${sprout}
+  </svg>`, `planet-scene pl-${i} ${cls}`);
+}
+
 // --- Fiche « Ta plante » ----------------------------------------------------------------------
 
 /** Réserve d'engrais : 3 emplacements. */
@@ -140,16 +234,18 @@ function fertilizerSlots(n) {
 
 /**
  * @param {object} g résultat de growth()
- * @param {{ rules?: string, todo?: string }} opts rules = ce qui arrose la plante ; todo = ce qu'il reste aujourd'hui
+ * @param {{ rules?: string, todo?: string, onRecap?: Function, unlock?: { emoji, name, left } }} opts
+ *   rules = ce qui arrose la plante ; todo = ce qu'il reste aujourd'hui ; onRecap = ouvrir le bilan de la semaine ;
+ *   unlock = prochaine fonction à débloquer (jours arrosés restants)
  */
-export function openPlantSheet(g, { rules = '', todo = '' } = {}) {
-  sheet(() => {
+export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock } = {}) {
+  sheet((close) => {
     const st = g.stage;
     const hero = h('div', { class: `plant-hero st-${st.id}` },
       plantArt(st.id, { size: 190 }),
       h('div', { class: 'plant-hero-text' },
         h('b', { class: 'plant-stage' }, st.name),
-        h('span', { class: 'plant-days' }, g.streak ? `${daysLabel(g.streak)} arrosé${g.streak > 1 ? 's' : ''} d’affilée` : 'Fraîchement plantée')));
+        h('span', { class: 'plant-days' }, g.streak ? `${daysLabel(g.streak)} de croissance` : 'Fraîchement plantée')));
     const nextBlock = g.next
       ? h('div', { class: 'plant-next' },
         h('div', { class: 'plant-next-line' }, h('span', null, `${g.next.emoji} ${g.next.name}`), h('b', null, `dans ${daysLabel(g.toNext)}`)),
@@ -159,18 +255,36 @@ export function openPlantSheet(g, { rules = '', todo = '' } = {}) {
       h('span', null, g.todayDone ? 'Arrosée aujourd’hui, bravo.' : todo ? `Pas encore arrosée aujourd’hui : note ${todo}.` : 'Pas encore arrosée aujourd’hui.'));
     const fert = h('div', { class: 'plant-fert' },
       h('div', { class: 'plant-fert-head' }, h('b', null, `Engrais : ${g.fertilizer}`), fertilizerSlots(g.fertilizer)),
-      h('p', null, `Chaque semaine parfaite (${FERTILIZER_EVERY} jours arrosés) t’en donne un, ${FERTILIZER_MAX} au plus. Un jour oublié ? Un engrais le rattrape tout seul et ta plante ne fane pas.`),
+      h('p', null, `Chaque semaine parfaite (${FERTILIZER_EVERY} jours arrosés) t’en donne un, ${FERTILIZER_MAX} au plus. Un jour oublié ? Un engrais le rattrape tout seul. Sans engrais, ta plante redescend d’un stade.`),
       g.nextFertilizer ? h('p', { class: 'faint' }, `Prochain engrais dans ${daysLabel(g.nextFertilizer)} arrosé${g.nextFertilizer > 1 ? 's' : ''}.`) : h('p', { class: 'faint' }, 'Réserve pleine.'));
+    const comeback = g.comebackIn != null
+      ? h('div', { class: 'plant-today comeback' }, icon('fertilizer', 18),
+        h('span', null, `Retour en force : encore ${daysLabel(g.comebackIn)} arrosé${g.comebackIn > 1 ? 's' : ''} d’affilée et un engrais t’est offert.`))
+      : null;
+    const nextLife = PLANET_LIFE[g.index + 1];
+    const planet = h('div', { class: 'plant-planet' },
+      planetScene(g.index),
+      h('div', { class: 'plant-planet-txt' },
+        h('b', null, 'Ta planète'),
+        h('span', null, `Aujourd’hui : ${PLANET_LIFE[g.index]}.`),
+        nextLife ? h('span', { class: 'faint' }, `Quand ${g.stage.ta} deviendra ${g.next.une} : ${nextLife}.`) : ''));
+    const actions = onRecap
+      ? h('button', { class: 'btn block plant-recap-btn', onClick: () => { close(); onRecap(); } }, icon('calendar', 18), 'Bilan de la semaine')
+      : null;
+    const unlockLine = unlock
+      ? h('div', { class: 'plant-unlock' }, h('span', { class: 'plant-unlock-emoji' }, unlock.emoji),
+        h('span', null, h('b', null, `${unlock.name} `), unlock.left > 0 ? `se débloquent dans ${daysLabel(unlock.left)} arrosé${unlock.left > 1 ? 's' : ''}.` : 'se débloquent aujourd’hui.'))
+      : null;
     const ladder = h('div', { class: 'plant-ladder' }, STAGES.map((s, i) => h('div', { class: `pl-step ${i < g.index ? 'past' : i === g.index ? 'now' : ''}` },
       h('span', { class: 'pl-icon' }, icon(`st-${s.id}`, 18)),
       h('span', { class: 'pl-name' }, s.name),
       h('span', { class: 'pl-when' }, s.min === 0 ? 'au départ' : s.min === 7 ? '7 jours' : s.min === 30 ? '1 mois' : s.min === 90 ? '3 mois' : s.min === 180 ? '6 mois' : '1 an'),
       i < g.index ? icon('check', 15, 'pl-ok') : '')));
     return [
-      hero, nextBlock, today, fert,
+      hero, nextBlock, today, comeback, unlockLine, actions, fert, planet,
       h('div', { class: 'section-title' }, 'Les étapes'), ladder,
       rules ? h('p', { class: 'sheet-text plant-rules' }, rules) : null,
-      g.best > g.streak ? h('p', { class: 'faint plant-best' }, `Ton record : ${g.bestStage.name.toLowerCase()}, ${daysLabel(g.best)} d’affilée.`) : null,
+      g.best > g.streak ? h('p', { class: 'faint plant-best' }, `Ton record : ${g.bestStage.name.toLowerCase()}, ${daysLabel(g.best)} de croissance.`) : null,
     ];
   }, { title: `Ta plante`, cls: 'plant-sheet' });
 }
@@ -182,7 +296,7 @@ export function celebrateStage(g, { onShare } = {}) {
     h('div', { class: 'plant-celebrate' },
       plantArt(g.stage.id, { size: 220, cls: 'grow-in' }),
       h('h2', null, `${prev.ta[0].toUpperCase()}${prev.ta.slice(1)} est ${prev.ta.startsWith('ta ') ? 'devenue' : 'devenu'} ${g.stage.une} !`),
-      h('p', null, `${daysLabel(g.streak)} arrosés d’affilée. ${g.next ? `Prochaine étape : ${g.next.name.toLowerCase()}, dans ${daysLabel(g.toNext)}.` : 'La vie est revenue sur ta planète 🌍'}`)),
+      h('p', null, `${daysLabel(g.streak)} de croissance. ${g.next ? `Prochaine étape : ${g.next.name.toLowerCase()}, dans ${daysLabel(g.toNext)}.` : 'La vie est revenue sur ta planète 🌍'}`)),
     h('div', { class: 'sheet-actions' },
       onShare ? h('button', { class: 'btn', onClick: () => { close(); onShare(); } }, icon('share', 16), 'Partager') : null,
       h('button', { class: 'btn primary', onClick: close }, 'Continuer')),
@@ -199,13 +313,13 @@ export function introduceGrow(g, { onDone } = {}) {
       plantArt(g.stage.id, { size: 190, cls: 'grow-in' }),
       h('h2', null, 'Ta flamme devient une graine'),
       h('p', null, 'L’app s’appelle maintenant Grow. Chaque journée réussie arrose ta plante 💧 et la fait pousser.'),
-      g.streak ? h('p', { class: 'plant-intro-now' }, `Avec tes ${daysLabel(g.streak)} d’affilée, c’est déjà ${g.stage.une} ${g.stage.emoji}`) : null),
+      g.streak ? h('p', { class: 'plant-intro-now' }, `Grâce à tes journées passées, c’est déjà ${g.stage.une} ${g.stage.emoji}`) : null),
     h('div', { class: 'plant-ladder compact' }, STAGES.map((st, i) => h('div', { class: `pl-step ${i < g.index ? 'past' : i === g.index ? 'now' : ''}` },
       h('span', { class: 'pl-icon' }, icon(`st-${st.id}`, 18)), h('span', { class: 'pl-name' }, st.name),
       h('span', { class: 'pl-when' }, ['au départ', '7 jours', '1 mois', '3 mois', '6 mois', '1 an'][i])))),
     h('div', { class: 'plant-fert' },
       h('div', { class: 'plant-fert-head' }, h('b', null, 'L’engrais 🌾'), fertilizerSlots(g.fertilizer)),
-      h('p', null, `Chaque semaine parfaite t’en donne un (${FERTILIZER_MAX} au plus). Un jour oublié ? Il le rattrape tout seul. Sans engrais, la plante fane et repart d’une graine.`)),
+      h('p', null, `Chaque semaine parfaite t’en donne un (${FERTILIZER_MAX} au plus). Un jour oublié ? Il le rattrape tout seul. Sans engrais, la plante perd un stade : un arbre-monde redevient un chêne.`)),
     h('button', { class: 'btn primary block', onClick: () => close() }, 'C’est parti'),
   ], { title: 'Nouveau : Grow', cls: 'plant-sheet', onClose: () => onDone?.() });
 }

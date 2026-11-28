@@ -4,6 +4,12 @@
   illustrations dans `js/components/plant.js`) ; dans le code et les données, les noms `flame` (critères, colonne
   `profiles.flame`) sont conservés pour la compatibilité, seuls les textes ont changé.
 
+- Rétention (voir README) : bilan de la semaine (`js/core/recap.js`, pur), déblocage progressif (`js/core/unlocks.js`,
+  `meta.progressive` / `meta.unlocked`, seulement les comptes créés depuis), planète (`planetScene` dans `plant.js`),
+  gouttes et arbre de groupe (`social.js`, tables `drops` / `waterings`), sauvegarde en ligne (`js/core/cloud.js`,
+  compte sécurisé dans `meta.account`), statistiques anonymes (`trackOpen` / `ping`, désactivables : `settings.analytics`).
+  Le serveur peut avoir un `schema.sql` plus ancien que l'app : chaque appel aux nouvelles fonctions SQL tolère leur absence.
+
 - App web statique sans build ni dépendance (le dossier est synchronisé par OneDrive : ne pas ajouter de `node_modules`).
   Modules ES natifs, rendu DOM via `h()` dans `js/core/dom.js`. Interface et commentaires en français.
 - Cible principale : iPhone, PWA installée (Safari standalone). Penser safe areas, champs ≥ 16px (sinon zoom iOS),

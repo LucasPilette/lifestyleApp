@@ -6,7 +6,9 @@ import { state } from '../core/store.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, toast, confirmSheet, actionSheet, sheet, promptSheet } from '../core/ui.js';
 import { MOODS } from '../core/metrics.js';
-import { stageOf } from '../core/growth.js';
+import { stageOf, daysLabel } from '../core/growth.js';
+import { plantArt } from '../components/plant.js';
+import { isUnlocked, openLocked, lockBadge } from '../components/unlock.js';
 import { dateKey, todayKey, agoLabel, formatShort, formatTime } from '../core/date.js';
 import { parseFriendCode, formatFriendCode } from '../core/prefs.js';
 import { haptic } from '../core/feedback.js';
@@ -38,10 +40,34 @@ function friendStatus(f, { long = false } = {}) {
   if (!f) return '';
   const today = todayKey();
   const parts = [];
-  if (f.perfect_date === today && f.streak) parts.push(long ? `${stageOf(f.streak).emoji} ${stageOf(f.streak).name} · ${f.streak} jour${f.streak > 1 ? 's' : ''} arrosé${f.streak > 1 ? 's' : ''}` : `${stageOf(f.streak).emoji} ${f.streak}`);
+  if (f.perfect_date === today && f.streak) parts.push(long ? `${stageOf(f.streak).emoji} ${stageOf(f.streak).name} · ${f.streak} jour${f.streak > 1 ? 's' : ''}` : `${stageOf(f.streak).emoji} ${f.streak}`);
   if (f.mood != null && f.mood_date === today) parts.push(`${MOODS[f.mood].emoji}${long ? ` ${MOODS[f.mood].label.toLowerCase()}` : ''}`);
   if (!long && f.last_workout_at) parts.push(`💪 ${agoLabel(dateKey(new Date(f.last_workout_at)), today)}`);
   return parts.join(' · ');
+}
+
+/** Bouton « goutte » : encourage un ami à arroser sa plante (une goutte par jour et par personne). */
+function dropButton(f) {
+  const name = f.name || 'ton ami';
+  const btn = h('button', {
+    class: `drop-btn ${social.droppedToday(f.id) ? 'sent' : ''}`, 'aria-label': `Envoyer une goutte à ${name}`,
+    onClick: async (e) => {
+      e.stopPropagation();
+      if (social.droppedToday(f.id)) return toast(`Goutte déjà envoyée à ${name} aujourd’hui 💧`);
+      btn.disabled = true;
+      try {
+        const s = await social.sendDrop(f.id);
+        btn.classList.add('sent', 'pop');
+        haptic();
+        toast(s === 'already' ? `Goutte déjà envoyée à ${name} aujourd’hui 💧` : `💧 Goutte envoyée à ${name} : de quoi l’encourager à arroser sa plante.`, { duration: 3200 });
+      } catch (err) {
+        toast(err.message || 'Envoi impossible');
+      } finally {
+        btn.disabled = false;
+      }
+    },
+  }, icon('drop', 18));
+  return btn;
 }
 
 const memberNames = (g, me) => {
@@ -92,7 +118,9 @@ export function friendsView(root) {
 
   const codeBtn = h('button', { class: 'fr-tool', 'aria-expanded': 'false', onClick: () => toggle(codePanel, codeBtn) }, icon('users', 17), h('span', null, 'Mon code'), icon('down', 15, 'fr-caret'));
   const addToggle = h('button', { class: 'fr-tool', 'aria-expanded': 'false', onClick: () => { toggle(addPanel, addToggle); if (!addPanel.classList.contains('hidden')) setTimeout(() => codeInput.focus(), 50); } }, icon('plus', 17), h('span', null, 'Ajouter'), icon('down', 15, 'fr-caret'));
-  const groupBtn = h('button', { class: 'fr-tool', onClick: () => createGroupSheet(friends.filter((f) => f.status === 'accepted')) }, icon('message', 17), h('span', null, 'Groupe'));
+  const groupsOpen = isUnlocked('groups');
+  const groupBtn = h('button', { class: `fr-tool ${groupsOpen ? '' : 'locked'}`, onClick: () => (groupsOpen ? createGroupSheet(friends.filter((f) => f.status === 'accepted')) : openLocked('groups')) },
+    icon('message', 17), h('span', null, 'Groupe'), groupsOpen ? null : lockBadge());
   function toggle(panel, btn) {
     const open = panel.classList.contains('hidden');
     for (const [p, b] of [[codePanel, codeBtn], [addPanel, addToggle]]) {
@@ -153,13 +181,15 @@ export function friendsView(root) {
     const low = f.mood != null && f.mood_date === today && f.mood <= 2;
     const status = friendStatus(f);
     const preview = f.last_body ? `${f.last_mine ? 'Toi : ' : ''}${f.last_body}` : 'Dis-lui bonjour 👋';
-    return h('button', { class: `row conv-row ${low ? 'low' : ''} ${f.unread ? 'unread' : ''}`, onClick: () => navigate(`/friends/${f.id}`) },
-      avatarEl({ name: f.name, url: f.avatar_url }),
-      h('div', { class: 'row-main' },
-        h('div', { class: 'conv-title' }, h('span', { class: 'row-title' }, f.name || 'Sans nom'), status ? h('span', { class: 'conv-status' }, status) : null),
-        h('div', { class: 'row-sub' }, preview),
-        low ? h('div', { class: 'friend-care' }, icon('message', 13), 'Prends de ses nouvelles') : null),
-      h('div', { class: 'row-end' }, h('div', { class: 'conv-time' }, shortWhen(f.last_at)), f.unread ? h('span', { class: 'badge' }, f.unread) : null));
+    return h('div', { class: 'conv-item' },
+      h('button', { class: `row conv-row ${low ? 'low' : ''} ${f.unread ? 'unread' : ''}`, onClick: () => navigate(`/friends/${f.id}`) },
+        avatarEl({ name: f.name, url: f.avatar_url }),
+        h('div', { class: 'row-main' },
+          h('div', { class: 'conv-title' }, h('span', { class: 'row-title' }, f.name || 'Sans nom'), status ? h('span', { class: 'conv-status' }, status) : null),
+          h('div', { class: 'row-sub' }, preview),
+          low ? h('div', { class: 'friend-care' }, icon('message', 13), 'Prends de ses nouvelles') : null),
+        h('div', { class: 'row-end' }, h('div', { class: 'conv-time' }, shortWhen(f.last_at)), f.unread ? h('span', { class: 'badge' }, f.unread) : null)),
+      dropButton(f));
   }
 
   function groupRow(g, me) {
@@ -231,7 +261,7 @@ export function friendsView(root) {
   root.append(h('div', { class: 'view' },
     pageHeader({ title: 'Amis', onBack: () => back('/'), actions: [h('button', { class: 'icon-btn', 'aria-label': 'Actualiser', onClick: load }, icon('refresh', 20))] }),
     page));
-  helpOnce('friends', { title: 'Tes amis', iconName: 'users', text: ['« Mon code » : ton code à 6 chiffres à partager. « Ajouter » : entre celui d’un ami, il reçoit une demande.', '« Groupe » crée une discussion à plusieurs. Dans une discussion, partage ta plante, tes records ou tes séances avec le bouton +.'] });
+  helpOnce('friends', { title: 'Tes amis', iconName: 'users', text: ['« Mon code » : ton code à 6 chiffres à partager. « Ajouter » : entre celui d’un ami, il reçoit une demande.', 'La goutte 💧 à droite d’un ami l’encourage à arroser sa plante (une par jour). « Groupe » crée une discussion à plusieurs, avec un arbre commun.'] });
   return () => document.removeEventListener('visibilitychange', onVis);
 }
 
@@ -481,7 +511,22 @@ export function chatView(root, friendId) {
   const avatarBox = h('span', { class: 'chat-head-avatar' }, avatarEl({ name: f?.name, url: f?.avatar_url }));
 
   async function menu() {
-    const choice = await actionSheet(friendCache.get(friendId)?.name || 'Ami', [{ id: 'remove', label: 'Retirer de mes amis', icon: 'trash', danger: true }]);
+    const choice = await actionSheet(friendCache.get(friendId)?.name || 'Ami', [
+      { id: 'drop', label: 'Envoyer une goutte 💧', icon: 'drop' },
+      { id: 'remove', label: 'Retirer de mes amis', icon: 'trash', danger: true },
+    ]);
+    if (choice === 'drop') {
+      const f = friendCache.get(friendId) || { id: friendId };
+      if (social.droppedToday(friendId)) return toast('Goutte déjà envoyée aujourd’hui 💧');
+      try {
+        await social.sendDrop(friendId);
+        haptic();
+        toast(`💧 Goutte envoyée à ${f.name || 'ton ami'}`);
+      } catch (e) {
+        toast(e.message || 'Envoi impossible');
+      }
+      return;
+    }
     if (choice !== 'remove') return;
     if (!(await confirmSheet({ title: 'Retirer cet ami ?', message: 'Vous ne pourrez plus vous écrire, sauf en vous ajoutant à nouveau.', confirmLabel: 'Retirer', danger: true }))) return;
     try {
@@ -522,12 +567,24 @@ export function groupChatView(root, groupId) {
   const avatarBox = h('span', { class: 'chat-head-avatar' }, groupAvatarEl(g.members));
   const member = (id) => g.members?.find((m) => m.id === id);
   let view;
+  let tree = null; // { days, watered_today }
 
+  const treeLine = () => {
+    if (!tree) return '';
+    const st = stageOf(tree.days);
+    const n = (tree.watered_today || []).length;
+    return `${st.emoji} Arbre du groupe : ${daysLabel(tree.days)} · ${n}/${g.members.length} ont arrosé`;
+  };
   const refreshHead = () => {
     title.textContent = g.name;
-    sub.textContent = memberNames(g, social.myId());
+    sub.textContent = treeLine() || memberNames(g, social.myId());
     avatarBox.replaceChildren(groupAvatarEl(g.members));
   };
+  const loadTree = () => social.groupTree(groupId).then((t) => {
+    if (!t) return;
+    tree = t;
+    refreshHead();
+  }).catch(() => {});
   async function reload() {
     const groups = await social.listGroups();
     const x = groups.find((y) => y.id === groupId);
@@ -591,9 +648,20 @@ export function groupChatView(root, groupId) {
   }
 
   function members() {
+    const me = social.myId();
+    const watered = new Set(tree?.watered_today || []);
+    const st = stageOf(tree?.days || 0);
     sheet((close) => [
+      tree ? h('div', { class: 'group-tree' },
+        plantArt(st.id, { size: 104 }),
+        h('div', { class: 'group-tree-txt' },
+          h('b', null, `Arbre du groupe · ${st.name}`),
+          h('span', null, tree.days ? `${daysLabel(tree.days)} de croissance` : 'Il attend son premier jour'),
+          h('span', { class: 'faint' }, 'Il ne pousse que les jours où tout le monde arrose sa plante. Une goutte 💧 peut aider un retardataire.'))) : null,
       h('div', { class: 'list' }, g.members.map((m) => h('div', { class: 'row' }, avatarEl({ name: m.name, url: m.avatar_url }),
-        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, m.id === social.myId() ? `${m.name || 'Toi'} (toi)` : m.name || 'Ami'))))),
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, m.id === me ? `${m.name || 'Toi'} (toi)` : m.name || 'Ami'),
+          tree ? h('div', { class: 'row-sub' }, watered.has(m.id) ? '💧 a arrosé aujourd’hui' : 'pas encore arrosé') : null),
+        tree && m.id !== me && !watered.has(m.id) ? dropButton(m) : null))),
       h('button', { class: 'btn block', onClick: () => { close(); addMembers(); } }, icon('plus', 18), 'Ajouter des amis'),
       h('button', { class: 'btn block', onClick: () => { close(); rename(); } }, icon('edit', 18), 'Renommer le groupe'),
       h('button', { class: 'btn danger block', onClick: () => { close(); leave(); } }, icon('trash', 18), 'Quitter le groupe'),
@@ -624,6 +692,6 @@ export function groupChatView(root, groupId) {
     member,
     emptyText: 'Nouveau groupe ! Dis bonjour 👋 ou partage ta plante avec le bouton +.',
   });
-  reload().catch(() => {});
+  reload().then(loadTree).catch(() => {});
   return view.cleanup;
 }

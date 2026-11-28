@@ -21,7 +21,9 @@ import { friendsView, chatView, groupChatView } from './views/friends.js';
 import widgetEditView from './views/widget-edit.js';
 import coachView from './views/coach.js';
 import { applyTheme } from './core/theme.js';
-import { schedulePushStatus } from './core/social.js';
+import { schedulePushStatus, trackOpen } from './core/social.js';
+import { startCloudSync } from './core/cloud.js';
+import { openRecap } from './components/recap-sheet.js';
 import { subscribePush } from './core/push.js';
 
 route(/^\/$/, homeView);
@@ -44,6 +46,13 @@ route(/^\/friends\/([0-9a-f-]{36})$/, chatView);
 route(/^\/groups\/([0-9a-f-]{36})$/, groupChatView);
 route(/^\/widgets\/(new|cw_\w+)$/, widgetEditView);
 route(/^\/coach$/, coachView);
+// Notification du dimanche : l'accueil, puis le bilan de la semaine.
+route(/^\/recap$/, (root) => {
+  history.replaceState(null, '', '#/');
+  const cleanup = homeView(root);
+  setTimeout(() => openRecap(), 500);
+  return cleanup;
+});
 
 // iOS : l'audio doit être débloqué par un geste utilisateur.
 ['touchend', 'click'].forEach((ev) => document.addEventListener(ev, unlockAudio, { passive: true }));
@@ -74,6 +83,10 @@ async function boot() {
   schedulePushStatus();
   // Notifications : l'abonnement de l'appareil peut changer, on le renvoie au serveur à chaque ouverture.
   if (state.settings.notifications?.enabled) subscribePush().catch((e) => console.warn('Push', e.message));
+  // Sauvegarde en ligne (compte sécurisé) et statistiques anonymes (un jour d'ouverture)
+  startCloudSync();
+  trackOpen();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && trackOpen());
 }
 
 function registerServiceWorker() {

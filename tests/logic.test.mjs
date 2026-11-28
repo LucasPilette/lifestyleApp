@@ -587,10 +587,10 @@ test('objectifs sur widgets : moyenne, dernière valeur, régularité, propositi
 
 test('cartes partagées : flamme, record, valeurs du jour, nettoyage', async () => {
   const sh = await import('../js/core/share.js');
-  assert.equal(sh.plantCard(12).payload.value, '12 jours d’affilée');
+  assert.equal(sh.plantCard(12).payload.value, '12 jours de croissance');
   assert.equal(sh.plantCard(12).payload.title, 'Ma pousse');
   assert.equal(sh.plantCard(45).payload.title, 'Mon arbuste');
-  assert.equal(sh.plantCard(1).body, '🌰 Ma graine : 1 jour d’affilée (pousse dans 6 jours)');
+  assert.equal(sh.plantCard(1).body, '🌰 Ma graine : 1 jour de croissance (pousse dans 6 jours)');
   assert.equal(sh.plantCard(0).payload.value, 'à arroser aujourd’hui');
   assert.equal(sh.plantCard(400).payload.sub, 'la vie est revenue 🌍');
   // Record : séance après une première séance de référence
@@ -712,14 +712,14 @@ test('phrase d’accueil : naturelle selon l’heure, le reste à faire, la plan
   assert.equal(greetingMessage(c({ sleepMin: 420, sleepQ: 4, mood: 4 }), true, null, { hour: 14 }), 'Plus que tes repas pour arroser ta graine.');
   assert.equal(greetingMessage(c({ sleepMin: 420, sleepQ: 4, mood: 4 }), true, null, { hour: 21, stage: sprout }), 'Plus que tes repas pour arroser ta pousse 🌙');
   const full = { sleepMin: 420, sleepQ: 4, mood: 4, kcal: 2400, prot: 150 };
-  assert.equal(greetingMessage(c(full), true, null, { streak: 12, stage: sprout, next: shrub, toNext: 18 }), '12 jours d’affilée, ta pousse grandit 💧');
+  assert.equal(greetingMessage(c(full), true, null, { streak: 12, stage: sprout, next: shrub, toNext: 18 }), 'Ta pousse a 12 jours et grandit 💧');
   assert.equal(greetingMessage(c(full), true, null, { streak: 1, stage: seed, next: sprout, toNext: 6 }), 'Journée réussie, ta graine est arrosée 💧');
   assert.equal(greetingMessage(c(full), true, null, { streak: 28, stage: sprout, next: shrub, toNext: 2 }), 'Ta pousse devient un arbuste dans 2 jours 🌱');
   // Séances de la semaine
   assert.equal(greetingMessage(c(full), true, { needed: 1, daysLeft: 4 }, { streak: 3, stage: seed, next: sprout, toNext: 4 }),
-    '3 jours d’affilée, ta graine grandit 💧 Encore une séance cette semaine et ta graine sera à l’abri.');
+    'Ta graine a 3 jours et grandit 💧 Encore une séance cette semaine et ta graine sera à l’abri.');
   assert.equal(greetingMessage(c(full), true, { needed: 2, daysLeft: 2 }, { streak: 40, stage: shrub, next: STAGES[3], toNext: 50 }),
-    '40 jours d’affilée, ton arbuste grandit 💧 Il te faut encore 2 séances d’ici dimanche pour ton arbuste.');
+    'Ton arbuste a 40 jours et grandit 💧 Il te faut encore 2 séances d’ici dimanche pour ton arbuste.');
   // Jour passé, sans critère quotidien
   assert.equal(greetingMessage(c({ mood: 3 }), false, null), 'Ce jour-là, il manquait ta nuit et tes repas.');
   assert.equal(greetingMessage(dayChecklist(new Map(), today, []), true, null), 'Belle journée à toi ✨');
@@ -807,4 +807,88 @@ test('Grow : engrais offerts à la création du compte', async () => {
   assert.equal(gr.growth(new Map(), today, { items: ['mood'], weekly: false, fertilizer: 9 }).fertilizer, 3);
   // Sans engrais de départ : la plante fane
   assert.equal(gr.growth(days, today, { items: ['mood'], weekly: false }).streak, 2);
+});
+
+test('Grow : sans engrais, la plante perd un stade au lieu de repartir de zéro', async () => {
+  const gr = await import('../js/core/growth.js');
+  const { addDays } = await import('../js/core/date.js');
+  const today = '2026-11-27';
+  const run = (pattern) => {
+    const days = new Map();
+    [...pattern].forEach((c, i) => { if (c === '1') days.set(addDays(today, -(pattern.length - 1 - i)), { mood: 4 }); });
+    return gr.growth(days, today, { items: ['mood'], weekly: false });
+  };
+  // 35 jours (arbuste, 3 engrais), 4 oublis : 3 rattrapés, le 4e fait redescendre à « pousse » (7 jours), puis 2 jours arrosés
+  let g = run('1'.repeat(35) + '0000' + '11');
+  assert.deepEqual([g.streak, g.stage.id, g.fall.from, g.fall.to, g.saved.size, g.best], [9, 'sprout', 'shrub', 'sprout', 3, 35]);
+  // Arbre-monde (400 jours) sans engrais : redevient un chêne de 180 jours
+  g = run('1'.repeat(400) + '0000' + '1');
+  assert.deepEqual([g.streak, g.stage.id, g.fall.from], [181, 'oak', 'world']);
+  // Une graine qui oublie repart de zéro
+  g = run('11101');
+  assert.deepEqual([g.streak, g.fall.from, g.fall.to], [1, 'seed', 'seed']);
+});
+
+
+test('Grow : retour en force après une perte de stade', async () => {
+  const gr = await import('../js/core/growth.js');
+  const { addDays } = await import('../js/core/date.js');
+  const today = '2026-11-27';
+  const run = (pattern) => {
+    const days = new Map();
+    [...pattern].forEach((c, i) => { if (c === '1') days.set(addDays(today, -(pattern.length - 1 - i)), { mood: 4 }); });
+    return gr.growth(days, today, { items: ['mood'], weekly: false });
+  };
+  // 6 jours sans engrais, un oubli (perte), puis 3 jours arrosés d'affilée : un engrais offert
+  let g = run('111111' + '0' + '111');
+  assert.deepEqual([g.streak, g.fertilizer, g.comebackAt, g.comebackIn], [3, 1, today, null]);
+  // Encore un jour à arroser pour l'engrais
+  g = run('111111' + '0' + '11');
+  assert.deepEqual([g.fertilizer, g.comebackAt, g.comebackIn], [0, null, 1]);
+  // Jours de croissance à la fin de chaque jour (bilan de la semaine)
+  assert.deepEqual([-3, -2, -1, 0].map((n) => g.trail.get(addDays(today, n))), [6, 0, 1, 2]);
+});
+
+test('bilan de la semaine : jours arrosés, croissance, séances, carte partagée', async () => {
+  const gr = await import('../js/core/growth.js');
+  const { addDays, keysBetween } = await import('../js/core/date.js');
+  const { weekRecap, recapWeek } = await import('../js/core/recap.js');
+  const { recapCard, cleanCard } = await import('../js/core/share.js');
+  assert.equal(recapWeek('2026-11-30', 9), '2026-11-23'); // lundi : la semaine passée
+  assert.equal(recapWeek('2026-11-29', 19), '2026-11-23'); // dimanche soir : la semaine qui se termine
+  assert.equal(recapWeek('2026-11-29', 10), '2026-11-16'); // dimanche matin : encore la précédente
+  const today = '2026-11-30';
+  const days = new Map();
+  for (const k of keysBetween('2026-11-10', '2026-11-29')) if (k !== '2026-11-25') days.set(k, { mood: 4 });
+  const g = gr.growth(days, today, { items: ['mood'], weekly: false });
+  const r = weekRecap(g, '2026-11-23', { days, today, sessionDates: ['2026-11-24', '2026-11-26', '2026-11-20'], widgets: ['mood'], recordDates: [new Date('2026-11-26T18:00:00').getTime()] });
+  assert.deepEqual(r.week, ['w', 'w', 's', 'w', 'w', 'w', 'w']);
+  assert.deepEqual([r.watered, r.saved, r.complete, r.before, r.after, r.grew, r.from.id, r.to.id, r.stageUp, r.fell], [6, 1, true, 13, 19, 6, 'sprout', 'sprout', false, false]);
+  assert.deepEqual([r.sessions, r.mood, r.records, r.sleep], [2, 4, 1, null]);
+  assert.equal(r.title, 'Belle semaine 💧');
+  assert.equal(r.text, 'Ta pousse a pris 6 jours : 19 jours de croissance.');
+  // Semaine en cours : jours à venir, rien d'oublié
+  const cur = weekRecap(g, '2026-11-30', { days, today });
+  assert.deepEqual([cur.week.join(''), cur.complete, cur.counted], ['fffffff', false, 0]);
+  // Carte partagée : les 7 jours passent le nettoyage
+  const c = recapCard(r);
+  const p = cleanCard(JSON.parse(JSON.stringify(c.payload)));
+  assert.deepEqual([p.type, p.value, p.sub, p.week.join('')], ['recap', '6/7 jours arrosés', 'Pousse · 19 jours de croissance', 'wwswwww']);
+  assert.ok(p.lines.some((l) => l.includes('2 séances')) && p.lines.some((l) => l.includes('1 engrais')));
+  assert.deepEqual(cleanCard({ type: 'recap', week: ['w', 'zz', 3, 'm'] }).week, ['w', 'n', 'n', 'm']);
+});
+
+test('déblocage progressif : nouveaux comptes seulement, jamais reverrouillé', async () => {
+  const u = await import('../js/core/unlocks.js');
+  assert.equal(u.isUnlockedIn({}, 'charts'), true); // installation existante : tout est là
+  const meta = { progressive: true, unlocked: [] };
+  assert.equal(u.isUnlockedIn(meta, 'charts'), false);
+  assert.deepEqual(u.newUnlocks(meta, 2), []);
+  assert.deepEqual(u.newUnlocks(meta, 3).map((x) => x.id), ['charts']);
+  assert.deepEqual(u.newUnlocks(meta, 9).map((x) => x.id), ['charts', 'goals', 'groups']);
+  const later = { progressive: true, unlocked: ['charts'] };
+  assert.equal(u.isUnlockedIn(later, 'charts'), true);
+  assert.equal(u.nextUnlock(later).id, 'goals');
+  assert.equal(u.nextUnlock({ progressive: true, unlocked: ['charts', 'goals', 'groups'] }), null);
+  assert.equal(u.nextUnlock({}), null);
 });

@@ -15,10 +15,28 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
   Pour un nouveau compte, une intro racontée la précède : écran noir, « Bonjour. », le prénom, puis l'histoire
   de la planète endormie et de la dernière graine.
 - **La graine** (`js/core/growth.js`) : une journée où tout ce qui l'arrose est fait = un jour arrosé 💧.
-  Graine → pousse (7 jours d'affilée) → arbuste (1 mois) → arbre (3 mois) → chêne (6 mois) → arbre-monde (1 an).
+  Graine → pousse (7 jours de croissance) → arbuste (1 mois) → arbre (3 mois) → chêne (6 mois) → arbre-monde (1 an).
   Chaque semaine parfaite (7 jours arrosés) donne un **engrais** 🌾 (3 en réserve au plus) : un jour oublié, ou une
-  semaine sous le minimum de séances, consomme un engrais au lieu de faire faner la plante. Sans engrais, elle fane
-  et repart d'une graine. Fiche « Ta plante » au toucher de l'anneau, petite fête à chaque nouvelle étape.
+  semaine sous le minimum de séances, consomme un engrais. Sans engrais, la plante perd un stade et repart du début
+  de celui-ci (un arbre-monde redevient un chêne de 180 jours ; une pousse, une graine). **Retour en force** : après une
+  perte de stade, 3 jours arrosés d'affilée offrent un engrais. Fiche « Ta plante » au toucher de l'anneau, petite fête
+  à chaque nouvelle étape.
+- **La planète** : sous les widgets de l'accueil, l'horizon de la planète de l'histoire reprend vie au fil des stades
+  (herbe, buissons et mare, arbres et nuages, forêt et oiseaux, atmosphère) ; perdre un stade en retire une part.
+- **Bilan de la semaine** (`js/core/recap.js`) : jours arrosés (pastilles L→D), croissance de la plante, séances, records,
+  moyennes (sommeil, pas, humeur, poids), engrais utilisés ; partageable en carte. S'ouvre le dimanche soir (notification
+  à 19 h) ou au retour lundi / mardi, et depuis la fiche de la plante.
+- **Déblocage progressif** (nouveaux comptes, `js/core/unlocks.js`) : les courbes après 3 jours arrosés, les objectifs
+  après 5, les groupes après 7 ; « Tout débloquer maintenant » dans la feuille d'un cadenas. Les installations existantes ont tout.
+- **Gouttes** 💧 : un geste pour encourager un ami (ou un membre de groupe) à arroser sa plante, une par personne et par jour
+  (notification « Camille t'envoie une goutte »).
+- **Arbre de groupe** : il ne pousse que les jours où tous les membres ont arrosé leur plante (statut dans l'en-tête du
+  groupe, détail et gouttes aux retardataires en touchant l'en-tête).
+- **Compte sécurisé** (Paramètres → Mon compte) : ajouter son e-mail (code reçu par e-mail) ; sauvegarde en ligne
+  automatique (compressée, au plus toutes les 10 minutes) ; sur un nouveau téléphone, « J'ai déjà un compte » au tout
+  début de l'onboarding restaure la plante, les amis et les données.
+- **Statistiques anonymes** (désactivables dans Paramètres → À propos) : jours d'ouverture et d'arrosage, onboardings
+  commencés et terminés, jamais ce qui est noté. Tableau de bord réservé à l'administrateur (À propos → Statistiques de Grow).
 - **Amis** : code ami à 6 chiffres, demandes d'ami, discussion, humeur, séances et journées parfaites partagées (si activé).
 - **Discussions** : groupes d'amis (nom au choix, ajout de membres), cartes partagées (plante, objectif, record,
   séance terminée, valeurs du jour, graphique 7 / 30 jours), émojis et réactions. « Voir plus » sur une séance, une séance type
@@ -33,12 +51,12 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
 - **Coach IA** : programme de musculation créé par Claude d'après un questionnaire (séances, objectif, durée, niveau, matériel).
 - **Rappel du soir** (notification) quand la graine n'est pas encore arrosée : « Ta pousse a soif 💧 ».
 - **Accueil** épuré (verre dépoli, tient sur un écran) : date centrée, « Bonjour Lucas » et un message selon
-  la journée, la plante (stade et jours arrosés d'affilée) au centre de l'anneau. Rubriques repliables (titre coloré + résumé) : sommeil
+  la journée, la plante (stade et jours de croissance) au centre de l'anneau. Rubriques repliables (titre coloré + résumé) : sommeil
   (durée, qualité /5), humeur (5 émojis + note), poids (rappel tous les 3 jours), nutrition, pas, entraînement.
   L'icône de courbe d'une rubrique ouverte mène à son suivi. Flèches pour corriger les jours passés.
 - **Jour arrosé** : les rubriques choisies pour arroser la graine sont faites (par défaut sommeil, nutrition et humeur). L'anneau du jour
   montre ces saisies (rouge) et les séances de la semaine (or). Une semaine terminée avec moins de 3 séances
-  (réglable) fait faner la plante, sauf engrais ; les jours de repos ne pénalisent pas.
+  (réglable) fait perdre un stade à la plante, sauf engrais ; les jours de repos ne pénalisent pas.
 - **S'entraîner** : choix de la séance (la suivante du programme est suggérée), puis accompagnement :
   - chrono de séance, écran maintenu allumé ;
   - charges et reps proposées d'après la dernière fois (même séance en priorité), puis d'après tes premières séries ;
@@ -50,7 +68,7 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
   - bilan de fin : durée, volume, records battus.
 - **Historique** : séances (modifiables après coup) et progression par exercice (1RM estimé, charge max…).
 - **Éditeur de séances** : séries, fourchettes de reps, groupes (lourd / léger), repos, supersets, alternatives.
-- **Sauvegarde** : export/import d'un fichier JSON (Fichiers, iCloud Drive…).
+- **Sauvegarde** : en ligne avec un compte sécurisé, ou export/import d'un fichier JSON (Fichiers, iCloud Drive…).
 
 ## Installer sur l'iPhone
 
@@ -74,8 +92,18 @@ Pense à exporter une sauvegarde de temps en temps (Réglages → Exporter une s
 6. **Coach IA** : même procédure pour la fonction **`coach`** (`supabase/functions/coach/index.ts`, vérification JWT
    désactivée), puis Edge Functions → *Secrets* : ajouter **`ANTHROPIC_API_KEY`** (clé créée sur console.anthropic.com).
    Limite : 5 programmes par utilisateur et par jour.
+7. **Compte sécurisé par e-mail** :
+   - **Authentication → Emails → Templates** : dans **Magic Link** et **Change Email Address**, mettre le code
+     `{{ .Token }}` dans le message (ex. « Ton code Grow : {{ .Token }} ») : l'app demande le code, pas le lien
+     (sur iPhone, un lien s'ouvrirait dans Safari et non dans l'app installée).
+   - **Authentication → Emails → SMTP Settings** : brancher un service d'envoi (Brevo, Resend…). Sans lui, Supabase
+     n'envoie les e-mails qu'aux membres du projet, quelques-uns par heure.
+8. **Tableau de bord des statistiques** : dans SQL Editor, avec ton code ami à 6 chiffres :
+   `insert into private.app_admins select id from public.profiles where code = '123456' on conflict do nothing;`
+   puis Paramètres → À propos → Statistiques de Grow.
 
-Les règles de sécurité (RLS) limitent chacun à son profil, ses liens d'amitié et ses messages.
+Les règles de sécurité (RLS) limitent chacun à son profil, ses liens d'amitié, ses messages et sa sauvegarde en ligne
+(réservée aux comptes sécurisés). Les jours arrosés ne sont visibles des autres membres d'un groupe qu'à travers l'arbre commun.
 
 ## Développement
 

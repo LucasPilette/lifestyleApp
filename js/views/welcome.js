@@ -14,7 +14,8 @@ import { parseNum } from '../core/format.js';
 import { suggestDir, goalsFromWidgets } from '../core/goals.js';
 import { addToGoalList } from '../components/goal-editor.js';
 import { themePicker, focusPicker, widgetPicker, flameToggle, habitsEditor, notificationToggle } from '../components/prefs-ui.js';
-import { isConfigured, ensureProfile, setAvatar } from '../core/social.js';
+import { isConfigured, ensureProfile, setAvatar, ping } from '../core/social.js';
+import { openLoginSheet } from '../components/account.js';
 import { avatarEl, pickAvatar } from '../components/avatar.js';
 import { logoMark } from '../components/plant.js';
 import { haptic } from '../core/feedback.js';
@@ -253,8 +254,12 @@ export default function welcomeView(root) {
     if (!prefill) updateSettings({ goalList: goalsFromWidgets(state.settings).goalList, objectives: goalsFromWidgets(state.settings).objectives });
     if ((d.avatar || null) !== (st.avatar || null)) setAvatar(d.avatar);
     await markOnboarded();
-    // Nouveau compte : 2 engrais offerts pour bien démarrer (visibles en haut à droite de l'accueil).
-    if (!prefill) await updateMeta({ starterFertilizer: 2 });
+    // Nouveau compte : 2 engrais offerts pour bien démarrer (visibles en haut à droite de l'accueil),
+    // et les courbes, objectifs et groupes qui se débloquent au fil des jours arrosés.
+    if (!prefill) {
+      await updateMeta({ starterFertilizer: 2, progressive: true, unlocked: [] });
+      ping('onboarded');
+    }
     if (isConfigured()) ensureProfile({ force: true }).catch(() => {});
     toast(prefill ? `Bienvenue ${d.name.trim()} !` : `Ta graine est plantée, ${d.name.trim()} 🌱 Cadeau : 2 engrais pour bien démarrer.`, { duration: 4500 });
     navigate('/', { replace: true });
@@ -307,6 +312,10 @@ export default function welcomeView(root) {
       });
       const go = h('button', { class: 'oi-go', type: 'submit', 'aria-label': 'Continuer', disabled: !d.name.trim() }, icon('chevron', 24));
       const form = h('form', { class: 'oi-form', hidden: true }, input, go);
+      // Nouveau téléphone, compte déjà sécurisé : retrouver sa plante, ses amis et ses données.
+      const login = isConfigured()
+        ? h('button', { class: 'oi-login', type: 'button', hidden: true, onClick: () => openLoginSheet({ onboarding: true }) }, 'J’ai déjà un compte')
+        : '';
       input.addEventListener('input', () => { go.disabled = !input.value.trim(); });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -315,12 +324,13 @@ export default function welcomeView(root) {
         input.blur();
         story();
       });
-      box.replaceChildren(h('div', { class: 'oi-center' }, title, ask, form));
+      box.replaceChildren(h('div', { class: 'oi-center' }, title, ask, form), login);
       await wait(700);
       await type(title, 'Bonjour.', 110);
       await wait(900);
       await type(ask, 'Quel est ton nom ?');
       form.hidden = false;
+      if (login) login.hidden = false;
     }
 
     async function story() {
@@ -353,6 +363,7 @@ export default function welcomeView(root) {
     }
 
     root.append(box);
+    ping('intro');
     hello();
   }
 }

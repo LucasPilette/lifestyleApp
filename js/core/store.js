@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
   customWidgets: [], // widgets créés par l'utilisateur (voir core/prefs.js)
   notifications: { enabled: false, reminderHour: 21 }, // accepte d'en recevoir ; rappel du soir (null = aucun)
   shareActivity: false, // partager humeur du jour et dernière séance avec ses amis
+  analytics: true, // statistiques anonymes d'utilisation (jours d'ouverture, onboarding), sans rien de ce qui est noté
   friendCode: null, // code ami (6 chiffres), attribué par le serveur
   avatar: null, // photo de profil (JPEG carré 256 px, en données) ; avatarVersion change à chaque photo
   avatarVersion: 0,
@@ -363,10 +364,10 @@ export function deleteSession(id) {
 }
 
 // --- Sauvegarde / restauration -------------------------------------------
-export async function exportData() {
+export async function exportData({ account = true } = {}) {
   // Compte ami (anonyme) : de quoi le retrouver après une réinstallation (amis, discussions, code ami).
-  // Le fichier donne accès à ce compte : il reste personnel.
-  const auth = await db.kvGet('auth');
+  // Le fichier donne accès à ce compte : il reste personnel. La sauvegarde en ligne ne l'inclut pas.
+  const auth = account ? await db.kvGet('auth') : null;
   return {
     app: 'lifestyleApp',
     format: 1,

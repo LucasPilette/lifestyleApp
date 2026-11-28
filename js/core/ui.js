@@ -192,6 +192,29 @@ export function toast(message, { action, onAction, duration = 2600 } = {}) {
   }, duration);
 }
 
+/** Une feuille ou un tiroir est ouvert (pour ne pas en empiler un autre par-dessus). */
+export const sheetOpen = () => openSheets.length > 0;
+
+// Messages à la suite (nouvelles de l'accueil) : chacun s'affiche après le précédent au lieu de le remplacer.
+const queue = [];
+let queueBusy = false;
+export function toastQueue(message, opts = {}) {
+  queue.push([message, opts]);
+  if (queueBusy) return;
+  const next = () => {
+    const item = queue.shift();
+    if (!item) {
+      queueBusy = false;
+      return;
+    }
+    queueBusy = true;
+    const duration = item[1].duration || 4000;
+    toast(item[0], { ...item[1], duration });
+    setTimeout(next, duration + 450);
+  };
+  next();
+}
+
 /** En-tête de page standard avec bouton retour. */
 export function pageHeader({ title, subtitle, onBack, actions = [] }) {
   return h('header', { class: 'topbar' },

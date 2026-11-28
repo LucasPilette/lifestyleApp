@@ -4,8 +4,9 @@
 //   event = 'vapid'          -> renvoie la clé publique VAPID (pour abonner l'appareil)
 //           'message' | 'friend_request' | 'friend_accept' (to = id de l'ami)
 //           'mood' | 'perfect' (à tous les amis, si l'utilisateur partage son activité)
+//           'drop' (to = ami ou membre d'un groupe : goutte d'encouragement)
 // Appelée aussi toutes les 15 min par la tâche planifiée « eclipse-rappels » (en-tête x-cron-secret) :
-// rappels du soir pour les journées pas encore complètes.
+// rappels du soir pour les journées pas encore complètes, et bilan de la semaine le dimanche à 19 h.
 // Le serveur décide seul des destinataires et du texte (fonction SQL push_targets) : l'app ne peut
 // notifier que ses amis, une seule fois par événement.
 // Les clés VAPID sont créées au premier appel et gardées dans la base : aucun secret à configurer.

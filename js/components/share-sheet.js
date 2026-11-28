@@ -57,7 +57,7 @@ export function renderCard(payload, { mini = false, open = false, onToggle, from
   } else if (c.lines.length && !mini) {
     const n = c.lines.length;
     details = h('details', { class: 'chat-card-details', open },
-      h('summary', null, h('span', null, `Voir les performances (${n})`), icon('down', 15, 'chat-card-caret')),
+      h('summary', null, h('span', null, c.type === 'recap' ? 'Voir le détail' : `Voir les performances (${n})`), icon('down', 15, 'chat-card-caret')),
       h('ul', { class: 'chat-card-lines' }, c.lines.map((l) => h('li', null, l))));
     // Toucher le détail ne doit pas ouvrir les réactions de la bulle.
     details.addEventListener('click', (e) => e.stopPropagation());
@@ -69,6 +69,8 @@ export function renderCard(payload, { mini = false, open = false, onToggle, from
       h('span', { class: 'chat-card-title' }, c.title),
       h('b', { class: 'chat-card-value' }, c.value),
       c.sub ? h('span', { class: 'chat-card-sub' }, c.sub) : null,
+      // Bilan de la semaine : les 7 jours en pastilles (L M M J V S D)
+      c.week && !mini ? h('div', { class: 'chat-card-week' }, c.week.map((d, i) => h('span', { class: `ccw d-${d}` }, 'LMMJVSD'[i]))) : null,
       details),
     chart);
 }
