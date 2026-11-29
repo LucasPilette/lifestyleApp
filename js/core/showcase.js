@@ -2,10 +2,42 @@
 // certaines cibles). Rien par défaut. Calculée sur le téléphone puis envoyée au serveur (colonne profiles.showcase).
 // Pur : testable sous Node.
 
-import { allWidgets, cleanWidgets } from './prefs.js';
-import { dayChecklist, weekTraining } from './metrics.js';
-import { addDays, dateKey } from './date.js';
+import { allWidgets, cleanWidgets, customSummary, nutritionMode, sleepMode, SLEEP_EMOJIS } from './prefs.js';
+import { MOODS } from './metrics.js';
+import { dateKey, agoLabel } from './date.js';
 import { evaluateGoal } from './goals.js';
+import { fmtNum, fmtSleep } from './format.js';
+
+/**
+ * Ce qui a été noté aujourd'hui pour un objectif (null si rien) ; l'entraînement montre la dernière séance.
+ * `d` : journée du jour ; `def` : définition (objectif personnalisé).
+ */
+export function todayValue(id, d = {}, { settings = {}, sessions = [], today, def = null } = {}) {
+  if (id === 'training') {
+    const last = [...sessions].sort((a, b) => b.startedAt - a.startedAt)[0];
+    return last ? `${last.name || 'Séance'} · ${agoLabel(dateKey(new Date(last.startedAt)), today).replace("'", '’')}` : null;
+  }
+  if (id === 'sleep') {
+    const s = sleepMode(settings);
+    const parts = [
+      s.duration && d.sleepMin != null ? fmtSleep(d.sleepMin) : '',
+      s.quality !== 'none' && d.sleepQ ? (s.quality === 'emoji' ? SLEEP_EMOJIS[d.sleepQ] : `${d.sleepQ}/5`) : '',
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : null;
+  }
+  if (id === 'mood') return d.mood ? `${MOODS[d.mood].emoji} ${MOODS[d.mood].label}` : null;
+  if (id === 'weight') return d.weight != null ? `${fmtNum(d.weight, 1)} kg` : null;
+  if (id === 'steps') return d.steps != null ? `${fmtNum(d.steps)} pas` : null;
+  if (id === 'routines') return d.habits?.length ? `${d.habits.length}/${d.habitsTotal || d.habits.length} faites` : null;
+  if (id === 'nutrition') {
+    const n = nutritionMode(settings);
+    if (n.mode === 'quality') return d.foodQ ? `${d.foodQ}/5` : null;
+    if (n.mode === 'check') return d.ateWell ? 'Bien mangé ✓' : null;
+    const parts = ['kcal', ...n.macros].filter((f) => d[f] != null).map((f) => (f === 'kcal' ? `${fmtNum(d.kcal)} kcal` : `${fmtNum(d[f])} g`));
+    return parts.length ? parts.join(' · ') : null;
+  }
+  return def ? customSummary(def, d.custom?.[id]) : null;
+}
 
 const clip = (s, n) => String(s ?? '').slice(0, n);
 
@@ -23,21 +55,15 @@ export function showcaseOf(settings = {}, { days = new Map(), sessions = [], exe
   const out = {};
   if (sc.plant && g) out.plant = { stage: g.stage.id, days: g.streak };
 
-  // Objectifs du jour : régularité sur les 7 derniers jours (séances : celles de la semaine)
+  // Objectifs du jour : ce qui a été noté aujourd'hui (l'entraînement : la dernière séance)
   const ids = (sc.widgets || []).filter((id) => shown.includes(id)).slice(0, 8);
   if (ids.length) {
+    const d0 = days.get(today) || {};
+    out.date = today;
     out.objectives = ids.map((id) => {
       const d = defs[id];
-      let value;
-      if (id === 'training') {
-        const wk = weekTraining(sessions.map((s) => dateKey(new Date(s.startedAt))), today, settings.goals?.minSessions || 3);
-        value = `${wk.count} séance${wk.count > 1 ? 's' : ''} cette semaine`;
-      } else {
-        let n = 0;
-        for (let i = 0; i < 7; i++) if (dayChecklist(days, addDays(today, -i), [id], custom).perfect) n++;
-        value = `${n}/7 jours`;
-      }
-      return { label: clip(d.label, 30), emoji: d.emoji || null, icon: d.custom ? null : d.icon, value };
+      const value = todayValue(id, d0, { settings, sessions, today, def: custom[id] || null });
+      return { label: clip(d.label, 30), emoji: d.emoji || null, icon: d.custom ? null : d.icon, value: clip(value || 'Pas encore noté', 60), empty: !value };
     });
   }
 

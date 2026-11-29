@@ -158,7 +158,7 @@ export default function profileView(root) {
         h('div', { class: 'row' }, h('span', { class: 'fp-ic' }, '🌱'),
           h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Ma plante'), h('div', { class: 'row-sub' }, 'Son stade et ses jours de croissance')),
           toggle(!!showcase().plant, (v) => setShowcase({ plant: v }), 'Ma plante'))),
-      h('div', { class: 'field-label' }, 'Mes objectifs du jour (régularité sur 7 jours)'),
+      h('div', { class: 'field-label' }, 'Mes objectifs du jour (ce que tu as noté aujourd’hui ; pour l’entraînement, ta dernière séance)'),
       h('div', { class: 'list' }, shownIds.map((id) => h('div', { class: 'row' },
         h('span', { class: 'fp-ic' }, defs[id].emoji || icon(defs[id].icon, 18)),
         h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, defs[id].label)),

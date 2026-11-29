@@ -5,7 +5,7 @@
 import { h, icon } from '../core/dom.js';
 import { state, doneSessions } from '../core/store.js';
 import { sheet, toast, confirmSheet } from '../core/ui.js';
-import { todayKey } from '../core/date.js';
+import { todayKey, addDays, formatShort } from '../core/date.js';
 import { stageOf, daysLabel, STAGES } from '../core/growth.js';
 import { showcaseOf } from '../core/showcase.js';
 import { myGrowth } from '../core/plant-state.js';
@@ -23,11 +23,14 @@ function showcaseParts(sc, name, { mine = false } = {}) {
       h('div', { class: 'fp-duo-txt' }, h('b', null, `${mine ? 'Ta' : 'Sa'} plante · ${stage.name}`), h('span', null, `${daysLabel(sc.plant.days)} de croissance`))));
   }
   if (sc?.objectives?.length) {
-    parts.push(h('div', { class: 'section-title' }, mine ? 'Tes objectifs du jour' : 'Ses objectifs du jour'),
+    // Noté aujourd'hui, ou un jour passé (statut pas encore mis à jour depuis)
+    const today = todayKey();
+    const when = !sc.date || sc.date === today ? 'aujourd’hui' : sc.date === addDays(today, -1) ? 'hier' : `le ${formatShort(sc.date)}`;
+    parts.push(h('div', { class: 'section-title' }, `${mine ? 'Ta journée' : 'Sa journée'} · ${when}`),
       h('div', { class: 'list' }, sc.objectives.map((o) => h('div', { class: 'row' },
         h('span', { class: 'fp-ic' }, o.emoji || (o.icon ? icon(o.icon, 18) : '•')),
         h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, o.label)),
-        h('span', { class: 'row-end' }, o.value)))));
+        h('span', { class: `row-end fp-value ${o.empty ? 'faint' : ''}` }, o.value)))));
   }
   if (sc?.targets?.length) {
     parts.push(h('div', { class: 'section-title' }, mine ? 'Tes cibles' : 'Ses cibles'),

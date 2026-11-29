@@ -48,7 +48,8 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
 - **Discussions** : glisser une discussion vers la gauche pour la supprimer (de son côté seulement, après confirmation).
 - **Streak à deux** 🌱 : une graine commune avec un ami (à planter depuis son profil), qui pousse chaque jour où les deux
   arrosent ; ses jours s'affichent à côté du nom de l'ami. **Profil d'un ami** (toucher son nom dans la discussion) :
-  la streak à deux et ce qu'il a choisi de montrer (sa plante, des objectifs, des cibles), rien par défaut
+  la streak à deux et ce qu'il a choisi de montrer (sa plante, ce qu'il a noté aujourd'hui pour certains objectifs,
+  sa dernière séance, des cibles), rien par défaut
   (Profil → Ce que voient mes amis).
 - **Gouttes** 💧 : un geste pour encourager un ami (ou un membre de groupe) à arroser sa plante, une par personne et par jour
   (notification « Camille t'envoie une goutte »).

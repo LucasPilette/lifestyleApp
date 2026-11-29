@@ -935,8 +935,12 @@ test('vitrine du profil : rien par défaut, seulement ce qui est choisi', async 
   const sc = showcaseOf({ ...base, showcase: { plant: true, widgets: ['mood', 'training', 'weight'], goals: [] } },
     { days, today, g, sessions: [{ startedAt: new Date(today + 'T18:00:00').getTime() }] });
   assert.deepEqual(sc.plant, { stage: g.stage.id, days: g.streak });
-  // Le poids n'est pas un objectif affiché : ignoré
-  assert.deepEqual(sc.objectives.map((o) => [o.label, o.value]), [['Humeur', '6/7 jours'], ['Entraînement', '1 séance cette semaine']]);
+  // Ce qui a été noté aujourd'hui (le poids n'est pas un objectif affiché : ignoré) ; l'entraînement : la dernière séance
+  const { MOODS } = await import('../js/core/metrics.js');
+  assert.deepEqual(sc.objectives.map((o) => [o.label, o.value]), [['Humeur', `${MOODS[4].emoji} ${MOODS[4].label}`], ['Entraînement', 'Séance · aujourd’hui']]);
+  assert.equal(sc.date, today);
+  const empty = showcaseOf({ ...base, showcase: { plant: false, widgets: ['sleep'], goals: [] } }, { days: new Map(), today, g });
+  assert.deepEqual([empty.objectives[0].value, empty.objectives[0].empty], ['Pas encore noté', true]);
   assert.equal(sc.targets, undefined);
 });
 
