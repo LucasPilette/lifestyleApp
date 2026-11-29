@@ -22,6 +22,18 @@ export const METRICS = {
     label: 'Protéines', short: 'Protéines', unit: 'g', color: 'var(--c-prot)', goalType: 'min',
     fmt: (v) => `${fmtNum(Math.round(v))} g`, fmtDelta: (v) => `${fmtNum(Math.round(v))} g`, tick: (v) => fmtNum(v),
   },
+  carbs: {
+    label: 'Glucides', short: 'Glucides', unit: 'g', color: '#e0a21f', goalType: 'target',
+    fmt: (v) => `${fmtNum(Math.round(v))} g`, fmtDelta: (v) => `${fmtNum(Math.round(v))} g`, tick: (v) => fmtNum(v),
+  },
+  fat: {
+    label: 'Lipides', short: 'Lipides', unit: 'g', color: '#d9667a', goalType: 'target',
+    fmt: (v) => `${fmtNum(Math.round(v))} g`, fmtDelta: (v) => `${fmtNum(Math.round(v))} g`, tick: (v) => fmtNum(v),
+  },
+  foodQ: {
+    label: 'Qualité des repas', short: 'Repas', unit: '/5', color: 'var(--c-kcal)', goalType: null, maxY: 5, step: 1,
+    fmt: (v) => `${fmtNum(v, 1)}/5`, fmtDelta: (v) => fmtNum(v, 1), tick: (v) => fmtNum(v, 0),
+  },
   steps: {
     label: 'Pas', short: 'Pas', unit: 'pas', color: 'var(--c-steps)', goalType: 'min',
     fmt: (v) => `${fmtNum(Math.round(v))} pas`, fmtDelta: (v) => fmtNum(Math.round(v)), tick: (v) => (v >= 1000 ? `${fmtNum(v / 1000, 1)}k` : fmtNum(v)),
@@ -65,10 +77,16 @@ export function weightRequired(days, date) {
 }
 
 // --- Jour parfait ------------------------------------------------------------
+/**
+ * Champs qui rendent la nutrition « faite » quand l'appelant ne les précise pas (custom.__nutrition) :
+ * réglés par le store d'après la personnalisation de l'utilisateur. Défaut historique : calories + protéines.
+ */
+export const NUTRITION_DEFAULT = { fields: ['kcal', 'prot'] };
+
 /** Ce qui rend chaque rubrique « faite » pour la journée. */
 const DAY_CHECKS = {
   sleep: { label: 'sommeil', ok: (d) => d.sleepMin != null && d.sleepQ != null },
-  nutrition: { label: 'nutrition', ok: (d) => d.kcal != null && d.prot != null },
+  nutrition: { label: 'nutrition', ok: (d, days, date, custom) => (custom?.__nutrition || NUTRITION_DEFAULT.fields).every((f) => d[f] != null) },
   mood: { label: 'humeur', ok: (d) => d.mood != null },
   // Pesée tous les 3 jours : faite si pesé ce jour-là ou si la dernière pesée est récente.
   weight: { label: 'poids', ok: (d, days, date) => d.weight != null || !weightRequired(days, date) },
@@ -88,7 +106,7 @@ export function dayChecklist(days, date, itemIds = DEFAULT_DAILY, custom = {}) {
   const d = days.get(date) || {};
   const items = [];
   for (const id of itemIds) {
-    if (DAY_CHECKS[id]) items.push({ id, label: DAY_CHECKS[id].label, ok: DAY_CHECKS[id].ok(d, days, date) });
+    if (DAY_CHECKS[id]) items.push({ id, label: DAY_CHECKS[id].label, ok: DAY_CHECKS[id].ok(d, days, date, custom) });
     else if (custom[id]) items.push({ id, label: custom[id].name.toLowerCase(), ok: customDone(custom[id], d.custom?.[id]) });
   }
   const missing = items.filter((i) => !i.ok).map((i) => i.label);
@@ -155,7 +173,7 @@ export function dayEntries(d = {}) {
     sleep: d.sleepMin != null || d.sleepQ != null,
     mood: d.mood != null,
     weight: d.weight != null,
-    nutrition: d.kcal != null || d.prot != null,
+    nutrition: ['kcal', 'prot', 'carbs', 'fat', 'foodQ', 'ateWell'].some((f) => d[f] != null),
     steps: d.steps != null,
     routines: (d.habits?.length || 0) > 0,
   };

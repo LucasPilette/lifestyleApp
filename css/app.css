@@ -2431,3 +2431,53 @@ body::before {
 .fp-ic { flex: none; width: 28px; display: grid; place-items: center; font-size: 18px; color: var(--text-2); }
 .fp-target .plant-bar { margin-top: 6px; }
 .fp-empty { text-align: center; font-size: 14px; padding: 6px 12px; }
+
+/* ==========================================================================
+   Nutrition personnalisable, goutte reçue, aperçu du profil, auteur d'une publication
+   ========================================================================== */
+.nut-picker { display: flex; flex-direction: column; gap: 10px; }
+.nut-modes { display: flex; flex-direction: column; gap: 8px; }
+.nut-mode {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; text-align: left;
+  background: rgb(var(--hi) / 0.04); border: 1.5px solid rgb(var(--hi) / 0.08);
+}
+.nut-mode.sel { border-color: var(--c-kcal); background: color-mix(in srgb, var(--c-kcal) 12%, transparent); }
+.nut-mode-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; background: rgb(var(--hi) / 0.06); }
+.nut-mode-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.nut-mode-txt b { font-size: 15px; }
+.nut-mode-txt span { font-size: 12.5px; color: var(--text-2); }
+.nut-macros { display: flex; flex-direction: column; gap: 8px; }
+.nut-macros-label { font-size: 12.5px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.05em; margin: 2px 2px 0; }
+.nut-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.nut-chips .chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 14px; border: 1.5px solid transparent; }
+.nut-chips .chip.on { color: #fff; background: var(--c-kcal); border-color: var(--c-kcal); }
+.nut-targets:empty { display: none; }
+.nut-check {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px; border-radius: 16px;
+  font-weight: 700; font-size: 15.5px; color: var(--text); background: rgb(var(--hi) / 0.05); border: 1.5px dashed rgb(var(--hi) / 0.18);
+}
+.nut-check-box { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; border: 2px solid rgb(var(--hi) / 0.25); }
+.nut-check.on { color: var(--text-hi); border-style: solid; border-color: var(--c-kcal); background: color-mix(in srgb, var(--c-kcal) 14%, transparent); }
+.nut-check.on .nut-check-box { background: var(--c-kcal); border-color: var(--c-kcal); color: #fff; }
+.ob-obj .nut-picker { margin-top: 2px; }
+
+/* Goutte reçue */
+.drop-recv { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 4px 6px 2px; }
+.drop-recv-stage { position: relative; width: 150px; height: 150px; }
+.drop-recv-drop {
+  position: absolute; left: 50%; top: 0; width: 18px; height: 26px; margin-left: -9px; z-index: 1;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: linear-gradient(var(--water), var(--water-2));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--water-2) 45%, transparent); animation: drop-recv 1.6s cubic-bezier(0.5, 0, 0.8, 0.6) 0.3s infinite;
+}
+@keyframes drop-recv { 0% { transform: translateY(-10px); opacity: 0; } 15% { opacity: 1; } 70% { transform: translateY(78px) scale(1); opacity: 1; } 80% { transform: translateY(82px) scale(1.5, 0.4); opacity: 0.6; } 100% { transform: translateY(82px) scale(2, 0.2); opacity: 0; } }
+.drop-recv h3 { font-family: var(--font-round); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.drop-recv p { font-size: 14.5px; line-height: 1.45; color: var(--text-2); }
+.fp-note { font-size: 13.5px; line-height: 1.45; color: var(--text-2); text-align: center; margin: 0 6px; }
+.fp-preview { align-self: center; font-size: 13.5px; color: var(--text-2); }
+
+/* Auteur d'une publication : photo et nom ouvrent son profil */
+.feed-author { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; }
+.feed-author:active .pf-avatar { transform: scale(0.94); }
+
+@media (prefers-reduced-motion: reduce) { .drop-recv-drop { animation: none; top: 40px; } }
+.ob-count { margin: -4px 2px 0; color: var(--text-3) !important; font-weight: 600; }

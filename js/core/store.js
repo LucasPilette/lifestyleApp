@@ -7,9 +7,10 @@ import { clone, mergeDeep, uid } from './util.js';
 import { normalizeWarmups, createSession } from './training.js';
 import { dateKey, parseKey, todayKey } from './date.js';
 import { DEFAULT_OBJECTIVES, DEFAULT_GOAL_LIST, LEGACY_GOAL_LIST, LEGACY_OBJECTIVES, bestBenchLift, goalsFromWidgets, followWidgetTargets } from './goals.js';
-import { DEFAULT_WIDGETS, DEFAULT_FLAME } from './prefs.js';
+import { DEFAULT_WIDGETS, DEFAULT_FLAME, nutritionMode, nutritionFields } from './prefs.js';
+import { NUTRITION_DEFAULT } from './metrics.js';
 
-export const DAY_FIELDS = ['sleepMin', 'sleepQ', 'kcal', 'prot', 'steps', 'weight', 'mood', 'moodNote', 'habits', 'habitsTotal', 'custom'];
+export const DAY_FIELDS = ['sleepMin', 'sleepQ', 'kcal', 'prot', 'carbs', 'fat', 'foodQ', 'ateWell', 'steps', 'weight', 'mood', 'moodNote', 'habits', 'habitsTotal', 'custom'];
 
 export const DEFAULT_SETTINGS = {
   name: '', // prénom affiché dans le message d'accueil
@@ -31,7 +32,8 @@ export const DEFAULT_SETTINGS = {
   avatarUrl: null, // adresse publique de la photo sur le serveur
   objectives: DEFAULT_OBJECTIVES, // objectifs à long terme (voir core/goals.js)
   goalList: DEFAULT_GOAL_LIST, // objectifs affichés, dans l'ordre
-  goals: { sleepMin: 480, kcal: 2600, prot: 150, steps: 10000, minSessions: 3 }, // minSessions : minimum hebdo pour arroser la graine
+  goals: { sleepMin: 480, kcal: 2600, prot: 150, carbs: null, fat: null, steps: 10000, minSessions: 3 }, // minSessions : minimum hebdo pour arroser la graine
+  nutrition: null, // { mode: 'kcal' | 'quality' | 'check', macros: ['prot', 'carbs', 'fat'] } ; null = calories + protéines
   bodyweight: null, // kg, utilisé pour les exercices au poids du corps / lestés
   sound: true,
   countdown: true, // bips à 3-2-1 secondes
@@ -83,6 +85,7 @@ export async function initStore() {
     if (settings.objectives === undefined) settings.objectives = clone(LEGACY_OBJECTIVES);
   }
   state.settings = mergeDeep(DEFAULT_SETTINGS, settings || {});
+  syncNutrition();
   state.meta = meta || {};
   // Installation existante sans onboarding : on le proposera une fois, prérempli (rien n'est effacé).
   if (state.meta.onboarded == null && (days.length || sessions.length)) state.meta.legacyUser = true;
@@ -172,6 +175,11 @@ export async function isStoragePersisted() {
 }
 
 // --- Réglages ------------------------------------------------------------
+/** Ce qui rend la nutrition « faite », pour tous les calculs qui ne le précisent pas. */
+function syncNutrition() {
+  NUTRITION_DEFAULT.fields = nutritionFields(nutritionMode(state.settings));
+}
+
 export function updateSettings(patch) {
   const prev = state.settings;
   state.settings = mergeDeep(state.settings, patch);
@@ -180,6 +188,7 @@ export function updateSettings(patch) {
     const follow = followWidgetTargets(prev, state.settings);
     if (follow) state.settings = mergeDeep(state.settings, follow);
   }
+  if (patch.nutrition !== undefined) syncNutrition();
   persist(db.kvSet('settings', state.settings));
   emit('settings');
 }

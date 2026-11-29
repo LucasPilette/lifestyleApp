@@ -423,9 +423,9 @@ test('préférences : widgets selon les objectifs, flamme effective', async () =
   assert.deepEqual(p.cleanWidgets(['mood', 'nope', 'mood', 'sleep']), ['mood', 'sleep']);
   assert.deepEqual(p.defaultFlameFor(['sleep', 'weight', 'steps', 'training', 'routines']), ['sleep', 'training', 'routines']);
   // Réglages historiques : sommeil + nutrition + humeur, et le minimum de séances
-  assert.deepEqual(p.flameRules({}), { items: ['sleep', 'nutrition', 'mood'], weekly: true, custom: {} });
+  assert.deepEqual(p.flameRules({}), { items: ['sleep', 'nutrition', 'mood'], weekly: true, custom: { __nutrition: ['kcal', 'prot'] } });
   // Un widget retiré de l'accueil ne compte plus pour la flamme
-  assert.deepEqual(p.flameRules({ widgets: ['sleep', 'routines'], flame: ['sleep', 'training', 'routines'] }), { items: ['sleep', 'routines'], weekly: false, custom: {} });
+  assert.deepEqual(p.flameRules({ widgets: ['sleep', 'routines'], flame: ['sleep', 'training', 'routines'] }), { items: ['sleep', 'routines'], weekly: false, custom: { __nutrition: ['kcal', 'prot'] } });
 });
 
 test('routines : cocher, total mémorisé par jour, liste modifiée', async () => {
@@ -938,4 +938,36 @@ test('vitrine du profil : rien par défaut, seulement ce qui est choisi', async 
   // Le poids n'est pas un objectif affiché : ignoré
   assert.deepEqual(sc.objectives.map((o) => [o.label, o.value]), [['Humeur', '6/7 jours'], ['Entraînement', '1 séance cette semaine']]);
   assert.equal(sc.targets, undefined);
+});
+
+
+test('onboarding : plusieurs centres d’intérêt (3 au plus), objectifs réunis', async () => {
+  const p = await import('../js/core/prefs.js');
+  assert.equal(p.MAX_INTERESTS, 3);
+  assert.deepEqual(p.objectivesForInterests(['sport', 'health']), { widgets: ['sleep', 'mood', 'nutrition', 'training'], presets: ['treatment'] });
+  assert.deepEqual(p.objectivesForInterests(['diet', 'activity', 'sleep']), { widgets: ['sleep', 'mood', 'weight', 'nutrition', 'steps'], presets: ['water', 'meditation'] });
+  assert.deepEqual(p.objectivesForInterests([]), { widgets: [], presets: [] });
+});
+
+test('nutrition personnalisable : calories ± macros, qualité des repas, oui / non', async () => {
+  const p = await import('../js/core/prefs.js');
+  const m = await import('../js/core/metrics.js');
+  assert.deepEqual(p.nutritionMode({}), { mode: 'kcal', macros: ['prot'] }); // historique : calories + protéines
+  assert.deepEqual(p.nutritionMode({ nutrition: { mode: 'kcal', macros: ['fat', 'prot', 'x'] } }), { mode: 'kcal', macros: ['prot', 'fat'] });
+  assert.deepEqual(p.nutritionMode({ nutrition: { mode: 'kcal', macros: [] } }), { mode: 'kcal', macros: [] });
+  assert.deepEqual(p.nutritionFields(p.nutritionMode({ nutrition: { mode: 'quality' } })), ['foodQ']);
+  assert.deepEqual(p.nutritionFields(p.nutritionMode({ nutrition: { mode: 'check' } })), ['ateWell']);
+  const days = new Map([['2026-11-29', { kcal: 2100 }], ['2026-11-28', { foodQ: 4 }], ['2026-11-27', { ateWell: true }]]);
+  const done = (settings, k) => m.dayChecklist(days, k, ['nutrition'], p.flameRules({ ...settings, widgets: ['nutrition'], flame: ['nutrition'] }).custom).perfect;
+  assert.equal(done({}, '2026-11-29'), false); // il manque les protéines
+  assert.equal(done({ nutrition: { mode: 'kcal', macros: [] } }, '2026-11-29'), true);
+  assert.equal(done({ nutrition: { mode: 'quality' } }, '2026-11-28'), true);
+  assert.equal(done({ nutrition: { mode: 'check' } }, '2026-11-27'), true);
+  assert.equal(done({ nutrition: { mode: 'check' } }, '2026-11-28'), false);
+  // Cibles proposées selon le mode
+  const g = await import('../js/core/goals.js');
+  const keys = (n) => [...g.widgetTargets({ widgets: ['nutrition'], goals: { kcal: 2200, prot: 140, carbs: 250, fat: 70 }, nutrition: n }).keys()];
+  assert.deepEqual(keys(undefined), ['kcal', 'avg:prot']);
+  assert.deepEqual(keys({ mode: 'kcal', macros: ['carbs', 'fat'] }), ['kcal', 'avg:carbs', 'avg:fat']);
+  assert.deepEqual(keys({ mode: 'quality' }), []);
 });

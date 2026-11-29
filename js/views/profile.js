@@ -13,6 +13,7 @@ import { isConfigured, ensureProfile, syncName, schedulePushStatus, setAvatar } 
 import { avatarEl, pickAvatar } from '../components/avatar.js';
 import { foldGroup } from '../components/fold.js';
 import { helpOnce } from '../components/tour.js';
+import { openMyProfilePreview } from '../components/friend-profile.js';
 import { evaluateGoal } from '../core/goals.js';
 import { goalList } from '../components/goal-editor.js';
 import { THEMES, MODES, WIDGETS } from '../core/prefs.js';
@@ -167,6 +168,7 @@ export default function profileView(root) {
         h('span', { class: 'fp-ic' }, '🎯'),
         h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, r.def.label)),
         toggle(showcase().goals.includes(r.key), (v) => pick('goals', r.key, v), r.def.label)))) : '',
+      h('button', { class: 'btn block', onClick: openMyProfilePreview }, icon('user', 18), 'Aperçu de mon profil'),
     ];
   }
   const refreshSubs = () => {

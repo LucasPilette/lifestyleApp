@@ -5,8 +5,9 @@ import { h, icon } from '../core/dom.js';
 import { state } from '../core/store.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, toast, confirmSheet, actionSheet, sheet, promptSheet } from '../core/ui.js';
-import { stageOf, daysLabel, STAGES } from '../core/growth.js';
+import { stageOf, daysLabel } from '../core/growth.js';
 import { swipeReveal } from '../components/swipe.js';
+import { openFriendProfile } from '../components/friend-profile.js';
 import { plantArt } from '../components/plant.js';
 import { isUnlocked, openLocked, lockBadge } from '../components/unlock.js';
 import { dateKey, todayKey, formatShort, formatTime } from '../core/date.js';
@@ -61,91 +62,6 @@ async function confirmClear({ id, name, group = false }) {
     toast(e.message || 'Suppression impossible');
     return false;
   }
-}
-
-/**
- * Profil d'un ami : sa streak à deux avec toi, et ce qu'il a choisi de montrer (sa plante, des objectifs, des cibles).
- * onChange : la streak à deux a été créée ou arrêtée.
- */
-export function openFriendProfile(f, { onChange } = {}) {
-  const name = f.name || 'Ton ami';
-  const sc = f.showcase || {};
-  sheet((close) => {
-    const duo = f.duo;
-    const duoBlock = duo
-      ? h('div', { class: 'fp-duo' },
-        plantArt(stageOf(duo.days).id, { size: 92 }),
-        h('div', { class: 'fp-duo-txt' },
-          h('b', null, `Streak à deux · ${stageOf(duo.days).name}`),
-          h('span', null, duo.days ? `${daysLabel(duo.days)} arrosés ensemble` : 'Elle attend votre premier jour arrosé ensemble'),
-          h('span', { class: 'faint' }, duo.me_today && duo.them_today ? 'Vous avez tous les deux arrosé aujourd’hui 💧'
-            : duo.me_today ? `${name} n’a pas encore arrosé aujourd’hui` : duo.them_today ? `${name} a arrosé : à toi !` : 'Personne n’a encore arrosé aujourd’hui'),
-          h('button', { class: 'link-btn fp-stop', onClick: async () => {
-            if (!(await confirmSheet({ title: 'Arrêter la streak à deux ?', message: `Votre graine commune avec ${name} disparaît.`, confirmLabel: 'Arrêter', danger: true }))) return;
-            try {
-              await social.stopDuo(f.id);
-              close();
-              toast('Streak à deux arrêtée');
-              onChange?.();
-            } catch (e) {
-              toast(e.message);
-            }
-          } }, 'Arrêter')))
-      : h('div', { class: 'fp-duo empty' },
-        h('div', { class: 'fp-duo-txt' },
-          h('b', null, 'Streak à deux 🌱'),
-          h('span', null, `Une graine commune avec ${name} : elle pousse chaque jour où vous arrosez tous les deux.`)),
-        h('button', { class: 'btn primary small', onClick: async (e) => {
-          e.currentTarget.disabled = true;
-          try {
-            await social.startDuo(f.id);
-            haptic();
-            close();
-            toast(`🌱 Graine à deux plantée avec ${name}`);
-            onChange?.();
-          } catch (err) {
-            e.currentTarget.disabled = false;
-            toast(err.message || 'Impossible pour l’instant');
-          }
-        } }, 'Planter'));
-    const stage = sc.plant ? STAGES.find((s) => s.id === sc.plant.stage) || stageOf(sc.plant.days) : null;
-    const parts = [];
-    if (stage) {
-      parts.push(h('div', { class: 'fp-plant' }, plantArt(stage.id, { size: 72 }),
-        h('div', { class: 'fp-duo-txt' }, h('b', null, `Sa plante · ${stage.name}`), h('span', null, `${daysLabel(sc.plant.days)} de croissance`))));
-    }
-    if (sc.objectives?.length) {
-      parts.push(h('div', { class: 'section-title' }, 'Ses objectifs du jour'),
-        h('div', { class: 'list' }, sc.objectives.map((o) => h('div', { class: 'row' },
-          h('span', { class: 'fp-ic' }, o.emoji || (o.icon ? icon(o.icon, 18) : '•')),
-          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, o.label)),
-          h('span', { class: 'row-end' }, o.value)))));
-    }
-    if (sc.targets?.length) {
-      parts.push(h('div', { class: 'section-title' }, 'Ses cibles'),
-        h('div', { class: 'list' }, sc.targets.map((t) => h('div', { class: 'row fp-target' },
-          h('div', { class: 'row-main' },
-            h('div', { class: 'row-title' }, t.met ? `🏆 ${t.label}` : t.label),
-            h('div', { class: 'row-sub' }, `${t.value} · cible ${t.target}`),
-            h('div', { class: 'plant-bar' }, h('i', { style: { width: `${t.pct}%` } }))),
-          h('span', { class: 'row-end' }, `${t.pct} %`)))));
-    }
-    return [
-      h('div', { class: 'fp-head' }, avatarEl({ name: f.name, url: f.avatar_url, size: 'big' }), h('b', null, name)),
-      duoBlock,
-      ...(parts.length ? parts : [h('p', { class: 'faint fp-empty' }, `${name} n’a encore rien choisi de montrer sur son profil.`)]),
-      h('button', { class: 'btn block', onClick: async () => {
-        if (social.droppedToday(f.id)) return toast('Goutte déjà envoyée aujourd’hui 💧');
-        try {
-          await social.sendDrop(f.id);
-          haptic();
-          toast(`💧 Goutte envoyée à ${name}`);
-        } catch (e) {
-          toast(e.message || 'Envoi impossible');
-        }
-      } }, icon('drop', 18), 'Envoyer une goutte'),
-    ];
-  }, { title: 'Profil', cls: 'fp-sheet' });
 }
 
 /** Bouton « goutte » : encourage un ami à arroser sa plante (une goutte par jour et par personne). */

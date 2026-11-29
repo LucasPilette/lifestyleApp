@@ -8,7 +8,7 @@ import { state, doneSessions, getDay, sessionColor } from '../core/store.js';
 import { sheet } from '../core/ui.js';
 import { todayKey, dateKey, relativeDay } from '../core/date.js';
 import { myGrowth } from '../core/plant-state.js';
-import { flameRules, cleanWidgets } from '../core/prefs.js';
+import { flameRules, cleanWidgets, nutritionMode } from '../core/prefs.js';
 import { plantCard, goalCard, recentRecords, recordCard, sessionCard, dayCards, cleanCard, chartCard, templateCard, programCard } from '../core/share.js';
 import { openCardDetail } from './share-detail.js';
 import { mountChart } from './chart.js';
@@ -146,7 +146,11 @@ export function openShareSheet(onPick, { intro = 'Choisis ce que tu veux partage
     if (widgets.includes('sleep')) add(chartCard(state.days, 'sleepMin', todayKey(), { goal: dailyGoals.sleepMin }));
     if (widgets.includes('mood')) add(chartCard(state.days, 'mood', todayKey()));
     if (widgets.includes('steps')) add(chartCard(state.days, 'steps', todayKey(), { goal: dailyGoals.steps }));
-    if (widgets.includes('nutrition')) add(chartCard(state.days, 'kcal', todayKey(), { goal: dailyGoals.kcal }));
+    if (widgets.includes('nutrition')) {
+      const nut = nutritionMode(state.settings);
+      if (nut.mode === 'kcal') add(chartCard(state.days, 'kcal', todayKey(), { goal: dailyGoals.kcal }));
+      if (nut.mode === 'quality') add(chartCard(state.days, 'foodQ', todayKey()));
+    }
     if (widgets.includes('weight')) add(chartCard(state.days, 'weight', todayKey(), { range: 30 }));
     for (const cw of customs) if (widgets.includes(cw.id) && (cw.kind === 'number' || cw.kind === 'emoji')) add(chartCard(state.days, 'custom', todayKey(), { custom: cw }));
     const tpls = state.templates.map((t) => templateCard(t, state.exercises));

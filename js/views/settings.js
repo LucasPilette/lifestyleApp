@@ -11,7 +11,8 @@ import { VERSION } from '../version.js';
 import { evaluateGoal } from '../core/goals.js';
 import { editGoal, goalList } from '../components/goal-editor.js';
 import { doneSessions } from '../core/store.js';
-import { cleanWidgets } from '../core/prefs.js';
+import { cleanWidgets, nutritionMode, MACROS } from '../core/prefs.js';
+import { openNutritionSetup } from '../components/nutrition-setup.js';
 import { foldGroup } from '../components/fold.js';
 import { accountBody } from '../components/account.js';
 import { account } from '../core/cloud.js';
@@ -127,7 +128,7 @@ export default function settingsView(root) {
   };
   const dailySub = () => [
     has('sleep') && fmtSleep(state.settings.goals.sleepMin || 480),
-    has('nutrition') && state.settings.goals.kcal && `${fmtNum(state.settings.goals.kcal)} kcal`,
+    has('nutrition') && nutritionMode(state.settings).mode === 'kcal' && state.settings.goals.kcal && `${fmtNum(state.settings.goals.kcal)} kcal`,
     has('steps') && state.settings.goals.steps && `${fmtNum(state.settings.goals.steps)} pas`,
     has('training') && `${state.settings.goals.minSessions || 3} séances / sem.`,
   ].filter(Boolean).join(' · ') || 'Sommeil, calories, pas, séances';
@@ -136,8 +137,10 @@ export default function settingsView(root) {
     id: 'daily', icon: 'calendar', color: 'var(--c-sleep)', title: 'Objectifs quotidiens', sub: dailySub(),
     body: () => h('div', { class: 'list' },
       has('sleep') && row('Sommeil', null, stepper({ value: g.sleepMin || 480, step: 15, min: 240, max: 720, format: fmtSleep, onChange: (v) => { updateSettings({ goals: { sleepMin: v } }); dailyFold.setSub(dailySub()); } })),
-      has('nutrition') && row('Calories', 'Atteint à ±10 %', goalInput('kcal', 'kcal')),
-      has('nutrition') && row('Protéines', 'Minimum', goalInput('prot', 'g', '72px')),
+      has('nutrition') && nutritionMode(state.settings).mode === 'kcal' && row('Calories', 'Atteint à ±10 %', goalInput('kcal', 'kcal')),
+      ...(has('nutrition') ? nutritionMode(state.settings).macros.map((m) => row(MACROS[m], m === 'prot' ? 'Minimum' : 'Atteint à ±10 %', goalInput(m, 'g', '72px'))) : []),
+      has('nutrition') && h('button', { class: 'row', onClick: () => openNutritionSetup({ onDone: () => navigate('/settings', { replace: true }) }) },
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Suivi de la nutrition'), h('div', { class: 'row-sub' }, 'Calories et macros, qualité des repas ou oui / non')), icon('chevron', 18, 'chev')),
       has('steps') && row('Pas', 'Objectif du jour', goalInput('steps', 'pas')),
       has('training') && row('Séances minimum par semaine', state.settings.flame.includes('training') ? 'En dessous, ta plante perd un stade (sauf engrais)' : 'Objectif de la semaine', stepper({ value: g.minSessions || 3, step: 1, min: 1, max: 7, format: (v) => String(v), onChange: (v) => { updateSettings({ goals: { minSessions: v } }); dailyFold.setSub(dailySub()); } }))),
   }) : null;

@@ -9,6 +9,8 @@ import { dateKey, todayKey, formatShort, formatTime } from '../core/date.js';
 import { renderCard, openShareSheet } from '../components/share-sheet.js';
 import { cardFallback, cleanCard } from '../core/share.js';
 import { avatarEl } from '../components/avatar.js';
+import { openFriendProfile, openMyProfilePreview } from '../components/friend-profile.js';
+import { navigate } from '../core/router.js';
 import { helpOnce } from '../components/tour.js';
 import { haptic } from '../core/feedback.js';
 import * as social from '../core/social.js';
@@ -152,8 +154,9 @@ export default function feedView(root) {
     const caption = card && p.body === cardFallback(card) ? '' : p.body;
     return h('article', { class: 'card feed-post' },
       h('div', { class: 'feed-head' },
-        avatarEl({ name: p.name, url: p.avatar_url }),
-        h('div', { class: 'feed-who' }, h('b', null, mine ? 'Toi' : p.name || 'Ami'), h('span', null, when(p.created_at))),
+        h('button', { class: 'feed-author', 'aria-label': mine ? 'Aperçu de ton profil' : `Profil de ${p.name || 'ton ami'}`, onClick: () => openAuthor(p) },
+          avatarEl({ name: p.name, url: p.avatar_url }),
+          h('div', { class: 'feed-who' }, h('b', null, mine ? 'Toi' : p.name || 'Ami'), h('span', null, when(p.created_at)))),
         mine ? h('button', { class: 'icon-btn', 'aria-label': 'Options', onClick: async () => {
           const c = await actionSheet('Ma publication', [{ id: 'delete', label: 'Supprimer', icon: 'trash', danger: true }]);
           if (c !== 'delete') return;
@@ -168,6 +171,20 @@ export default function feedView(root) {
       caption ? h('p', { class: 'feed-text' }, caption) : '',
       p.payload ? renderCard(p.payload, { from: mine ? '' : p.name }) : '',
       reactionBar(p));
+  }
+
+  /** Profil de l'auteur d'une publication (le sien : aperçu tel que le voient les amis). */
+  async function openAuthor(p) {
+    if (p.author === me) return openMyProfilePreview();
+    let f = null;
+    try {
+      f = (await social.listFriends()).find((x) => x.id === p.author && x.status === 'accepted') || null;
+    } catch {
+      f = null;
+    }
+    openFriendProfile(f || { id: p.author, name: p.name, avatar_url: p.avatar_url }, {
+      onMessage: f ? () => navigate(`/friends/${p.author}`) : null,
+    });
   }
 
   function render() {

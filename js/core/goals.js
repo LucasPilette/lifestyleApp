@@ -13,7 +13,7 @@
 
 import { addDays, dateKey } from './date.js';
 import { avgBetween, dayChecklist } from './metrics.js';
-import { WIDGETS, customDone, cleanWidgets } from './prefs.js';
+import { WIDGETS, customDone, cleanWidgets, nutritionMode } from './prefs.js';
 import { exerciseHistory, e1rm } from './training.js';
 import { fmtNum, fmtSleep, fmtKg } from './format.js';
 
@@ -47,9 +47,13 @@ export function widgetTargets(settings = {}) {
       if (o?.target != null) out.set('weight', { target: o.target, dir: o.dir || 'min' });
     } else if (w === 'sleep') add('sleep', g.sleepMin, 'min');
     else if (w === 'nutrition') {
-      // Calories : « au plus » quand le poids visé est en dessous du poids actuel (perte de poids), sinon « au moins ».
-      add('kcal', g.kcal, settings.objectives?.weight?.dir === 'max' ? 'max' : 'min');
-      add('avg:prot', g.prot, 'min');
+      // Selon la personnalisation : calories et macros choisies (rien pour « qualité » ou « oui / non »).
+      const n = nutritionMode(settings);
+      if (n.mode === 'kcal') {
+        // Calories : « au plus » quand le poids visé est en dessous du poids actuel (perte de poids), sinon « au moins ».
+        add('kcal', g.kcal, settings.objectives?.weight?.dir === 'max' ? 'max' : 'min');
+        for (const m of n.macros) add(`avg:${m}`, g[m], 'min');
+      }
     } else if (w === 'steps') add('avg:steps', g.steps, 'min');
     else if (w === 'training') add('sessions', g.minSessions, 'min');
     else {
@@ -128,6 +132,18 @@ const AVG_FIELDS = {
     label: 'Humeur moyenne', short: 'Humeur', icon: 'smile', color: 'var(--c-mood)', unit: '/5', decimal: true, dirs: ['min'], step: 0.5,
     fmt: (v) => `${fmtNum(v, 1)}/5`, compact: (v) => fmtNum(v, 1),
   },
+  carbs: {
+    label: 'Glucides moyens', short: 'Glucides', icon: 'flame', color: '#e0a21f', unit: 'g', dirs: ['min', 'max'], step: 10,
+    fmt: (v) => `${fmtNum(Math.round(v))} g`, compact: (v) => fmtNum(Math.round(v)),
+  },
+  fat: {
+    label: 'Lipides moyens', short: 'Lipides', icon: 'flame', color: '#d9667a', unit: 'g', dirs: ['min', 'max'], step: 5,
+    fmt: (v) => `${fmtNum(Math.round(v))} g`, compact: (v) => fmtNum(Math.round(v)),
+  },
+  foodQ: {
+    label: 'Qualité des repas', short: 'Repas', icon: 'flame', color: 'var(--c-kcal)', unit: '/5', decimal: true, dirs: ['min'], step: 0.5,
+    fmt: (v) => `${fmtNum(v, 1)}/5`, compact: (v) => fmtNum(v, 1),
+  },
 };
 
 /** Champ du journal suivi par une clé de moyenne (ou null). */
@@ -204,12 +220,13 @@ const unknownDef = (key) => ({ kind: 'unknown', label: key, short: key, icon: 'f
  * Objectifs proposés à l'ajout, d'après les widgets affichés (la force se choisit via la liste d'exercices).
  * @returns {{ key: string, group: string }[]}
  */
-export function addableGoals(widgets = [], customWidgets = []) {
+export function addableGoals(widgets = [], customWidgets = [], nutrition = { mode: 'kcal', macros: ['prot'] }) {
   const has = (w) => widgets.includes(w);
   const out = [];
   if (has('weight')) out.push({ key: 'weight', group: 'Corps' });
   if (has('sleep')) out.push({ key: 'sleep', group: 'Sommeil' }, { key: 'avg:sleepQ', group: 'Sommeil' });
-  if (has('nutrition')) out.push({ key: 'kcal', group: 'Nutrition' }, { key: 'avg:prot', group: 'Nutrition' });
+  if (has('nutrition') && nutrition.mode === 'kcal') out.push({ key: 'kcal', group: 'Nutrition' }, ...nutrition.macros.map((m) => ({ key: `avg:${m}`, group: 'Nutrition' })));
+  if (has('nutrition') && nutrition.mode === 'quality') out.push({ key: 'avg:foodQ', group: 'Nutrition' });
   if (has('steps')) out.push({ key: 'avg:steps', group: 'Activité' });
   if (has('training')) out.push({ key: 'sessions', group: 'Entraînement' });
   if (has('mood')) out.push({ key: 'avg:mood', group: 'Bien-être' });

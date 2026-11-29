@@ -1,2 +1,2 @@
 // Généré par tools/release.mjs — ne pas modifier à la main.
-export const VERSION = '2026.11.29-a79e74d';
+export const VERSION = '2026.11.29-004327f';

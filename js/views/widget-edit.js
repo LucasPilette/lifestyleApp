@@ -11,6 +11,7 @@ import { parseNum } from '../core/format.js';
 import { uid, clone } from '../core/util.js';
 import { haptic } from '../core/feedback.js';
 import { flameToggle, habitsEditor } from '../components/prefs-ui.js';
+import { openNutritionSetup } from '../components/nutrition-setup.js';
 
 /** Premier caractère visible (un émoji peut compter plusieurs « caractères » JavaScript). */
 function firstGrapheme(s) {
@@ -52,7 +53,9 @@ export default function widgetEditView(root, id) {
     ? [
         h('div', { class: 'section-title' }, 'Objectifs prêts à l’emploi'),
         h('div', { class: 'we-ready' },
-          hidden.map((k) => readyItem(WIDGETS[k].label, icon(WIDGETS[k].icon, 17), WIDGETS[k].color, () => add(k, WIDGETS[k].label))),
+          hidden.map((k) => readyItem(WIDGETS[k].label, icon(WIDGETS[k].icon, 17), WIDGETS[k].color, () => (k === 'nutrition'
+            ? openNutritionSetup({ adding: true, onDone: () => add(k, WIDGETS[k].label) })
+            : add(k, WIDGETS[k].label)))),
           presets.map((k) => readyItem(PRESETS[k].label, h('span', { class: 'rb-emoji' }, PRESETS[k].emoji), PRESETS[k].color, () => {
             const pw = presetWidget(k, { id: w.id });
             // Traitement : formulaire prérempli pour nommer ses médicaments (un ou plusieurs)

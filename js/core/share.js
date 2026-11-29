@@ -8,7 +8,7 @@ import { METRICS } from './metrics.js';
 import { stageOf, STAGES, daysLabel } from './growth.js';
 import { sessionRecords, sessionStats, setsSummary } from './training.js';
 import { MOODS } from './metrics.js';
-import { WIDGETS, customSummary } from './prefs.js';
+import { WIDGETS, customSummary, FOOD_QUALITY } from './prefs.js';
 
 const COLOR_RE = /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\))$/i;
 const clip = (s, n) => String(s ?? '').slice(0, n);
@@ -252,7 +252,7 @@ export function sharedToProgram(templates) {
 
 // --- Graphiques -------------------------------------------------------------------------
 const CHART_INFO = {
-  sleepMin: ['😴', 'Mon sommeil'], sleepQ: ['⭐', 'Qualité de mon sommeil'], kcal: ['🍽️', 'Mes calories'], prot: ['🥩', 'Mes protéines'],
+  sleepMin: ['😴', 'Mon sommeil'], sleepQ: ['⭐', 'Qualité de mon sommeil'], kcal: ['🍽️', 'Mes calories'], prot: ['🥩', 'Mes protéines'], carbs: ['🍞', 'Mes glucides'], fat: ['🥑', 'Mes lipides'], foodQ: ['🥗', 'Mes repas'],
   steps: ['👟', 'Mes pas'], weight: ['⚖️', 'Mon poids'], mood: ['🙂', 'Mon humeur'],
 };
 
@@ -294,8 +294,13 @@ export function dayCards(day = {}, widgets = [], customs = []) {
     if (id === 'sleep' && day.sleepMin != null) out.push(card('stat', '😴', 'Ma nuit', fmtSleep(day.sleepMin), day.sleepQ ? `qualité ${day.sleepQ}/5` : '', c));
     else if (id === 'mood' && day.mood) out.push(card('stat', MOODS[day.mood].emoji, 'Mon humeur', MOODS[day.mood].label, '', c));
     else if (id === 'weight' && day.weight != null) out.push(card('stat', '⚖️', 'Ma pesée', `${fmtNum(day.weight, 1)} kg`, '', c));
-    else if (id === 'nutrition' && (day.kcal != null || day.prot != null)) {
-      out.push(card('stat', '🍽️', 'Ma nutrition', [day.kcal != null ? `${fmtNum(day.kcal)} kcal` : '', day.prot != null ? `${fmtNum(day.prot)} g de protéines` : ''].filter(Boolean).join(' · '), '', c));
+    else if (id === 'nutrition' && (day.kcal != null || day.prot != null || day.carbs != null || day.fat != null)) {
+      const macros = [[day.prot, 'protéines'], [day.carbs, 'glucides'], [day.fat, 'lipides']].filter(([v]) => v != null).map(([v, l]) => `${fmtNum(v)} g de ${l}`);
+      out.push(card('stat', '🍽️', 'Ma nutrition', [day.kcal != null ? `${fmtNum(day.kcal)} kcal` : '', ...macros].filter(Boolean).join(' · '), '', c));
+    } else if (id === 'nutrition' && day.foodQ) {
+      out.push(card('stat', FOOD_QUALITY[day.foodQ].emoji, 'Mes repas', FOOD_QUALITY[day.foodQ].label, `${day.foodQ}/5`, c));
+    } else if (id === 'nutrition' && day.ateWell) {
+      out.push(card('stat', '🥗', 'Mes repas', 'J’ai bien mangé aujourd’hui', '', c));
     } else if (id === 'steps' && day.steps != null) out.push(card('stat', '👟', 'Mes pas', `${fmtNum(day.steps)} pas`, '', c));
     else if (id === 'routines' && day.habits?.length) out.push(card('stat', '✅', 'Mes routines', `${day.habits.length}/${day.habitsTotal || day.habits.length}`, '', c));
     else {

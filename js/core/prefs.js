@@ -16,12 +16,42 @@ export const WIDGETS = {
   sleep: { label: 'Sommeil', icon: 'moon', color: 'var(--c-sleep)', short: 'sommeil', desc: 'Durée et qualité de la nuit' },
   mood: { label: 'Humeur', icon: 'smile', color: 'var(--c-mood)', short: 'humeur', desc: 'Comment tu te sens' },
   weight: { label: 'Poids', icon: 'scale', color: 'var(--c-weight)', short: 'poids', desc: 'Pesée, rappel tous les 3 jours' },
-  nutrition: { label: 'Nutrition', icon: 'flame', color: 'var(--c-kcal)', short: 'nutrition', desc: 'Calories et protéines' },
+  nutrition: { label: 'Nutrition', icon: 'flame', color: 'var(--c-kcal)', short: 'nutrition', desc: 'Calories, macros ou qualité des repas' },
   steps: { label: 'Pas', icon: 'steps', color: 'var(--c-steps)', short: 'pas', desc: 'Pas de la journée' },
   training: { label: 'Entraînement', icon: 'dumbbell', color: 'var(--accent)', short: 'séances', desc: 'Séances de la semaine', weekly: true },
   routines: { label: 'Routines', icon: 'check', color: 'var(--c-routine)', short: 'routines', desc: 'Tes habitudes à cocher' },
 };
 export const WIDGET_IDS = Object.keys(WIDGETS);
+
+/**
+ * Nutrition personnalisable (settings.nutrition = { mode, macros }) :
+ * 'kcal' = calories de la journée, avec ou sans macronutriments au choix ; 'quality' = note des repas de 1 à 5 ;
+ * 'check' = oui / non. Sans réglage : calories + protéines (comportement historique).
+ */
+export const NUTRITION_MODES = {
+  kcal: { label: 'Calories', sub: 'Le total de la journée, avec ou sans macronutriments' },
+  quality: { label: 'Qualité des repas', sub: 'Une note de 1 à 5 : as-tu bien mangé ?' },
+  check: { label: 'Oui / non', sub: 'Juste : ai-je bien mangé aujourd’hui ?' },
+};
+export const MACROS = { prot: 'Protéines', carbs: 'Glucides', fat: 'Lipides' };
+export const FOOD_QUALITY = [null,
+  { emoji: '🍔', label: 'Pas terrible' }, { emoji: '🍕', label: 'Bof' }, { emoji: '😐', label: 'Correct' },
+  { emoji: '🥗', label: 'Bien' }, { emoji: '🥦', label: 'Très bien' }];
+
+/** Réglage nutrition effectif : { mode, macros }. */
+export function nutritionMode(settings = {}) {
+  const n = settings.nutrition || {};
+  const mode = NUTRITION_MODES[n.mode] ? n.mode : 'kcal';
+  const macros = mode !== 'kcal' ? [] : Array.isArray(n.macros) ? Object.keys(MACROS).filter((m) => n.macros.includes(m)) : ['prot'];
+  return { mode, macros };
+}
+
+/** Champs du journal à remplir pour que la nutrition soit « faite ». */
+export function nutritionFields(n = { mode: 'kcal', macros: ['prot'] }) {
+  if (n.mode === 'quality') return ['foodQ'];
+  if (n.mode === 'check') return ['ateWell'];
+  return ['kcal', ...(n.macros || [])];
+}
 
 /** Objectifs de vie proposés à l'accueil : chacun active des widgets. */
 export const FOCUS = [
@@ -69,14 +99,21 @@ export const INTERESTS = [
   { id: 'routines', label: 'Routines', sub: 'Créer de bonnes habitudes', icon: 'check', objectives: ['routines', 'mood', 'p:reading'] },
 ];
 
-/** Objectifs proposés pour un centre d'intérêt : { widgets: ids intégrés (ordre canonique), presets: clés de modèles }. */
-export function objectivesForInterest(interestId) {
-  const list = INTERESTS.find((x) => x.id === interestId)?.objectives || [];
+/** Centres d'intérêt choisis à l'onboarding : 3 au plus. */
+export const MAX_INTERESTS = 3;
+
+/**
+ * Objectifs proposés pour un ou plusieurs centres d'intérêt (réunis, sans doublon) :
+ * { widgets: ids intégrés (ordre canonique), presets: clés de modèles }.
+ */
+export function objectivesForInterests(ids = []) {
+  const list = new Set([].concat(ids).flatMap((id) => INTERESTS.find((x) => x.id === id)?.objectives || []));
   return {
-    widgets: WIDGET_IDS.filter((w) => list.includes(w)),
-    presets: list.filter((o) => o.startsWith('p:')).map((o) => o.slice(2)),
+    widgets: WIDGET_IDS.filter((w) => list.has(w)),
+    presets: PRESET_IDS.filter((p) => list.has(`p:${p}`)),
   };
 }
+export const objectivesForInterest = (id) => objectivesForInterests([id]);
 
 // Réglages historiques (avant l'onboarding) : tout l'accueil, flamme = sommeil + nutrition + humeur + séances.
 export const DEFAULT_WIDGETS = ['sleep', 'mood', 'weight', 'nutrition', 'steps', 'training'];
@@ -179,7 +216,8 @@ export function flameRules(settings = {}) {
   return {
     items: flame.filter((w) => !WIDGETS[w]?.weekly),
     weekly: flame.includes('training'),
-    custom: Object.fromEntries(customWidgets.map((c) => [c.id, c])),
+    // + les champs qui rendent la nutrition « faite » (selon sa personnalisation)
+    custom: { ...Object.fromEntries(customWidgets.map((c) => [c.id, c])), __nutrition: nutritionFields(nutritionMode(settings)) },
   };
 }
 

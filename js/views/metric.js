@@ -12,6 +12,7 @@ import { pageHeader, segmented, actionSheet, toast } from '../core/ui.js';
 import { fmtDelta, fmtNum } from '../core/format.js';
 import { QUALITY_LABELS } from './home.js';
 import { helpOnce } from '../components/tour.js';
+import { nutritionMode } from '../core/prefs.js';
 
 const PAGES = {
   sommeil: { title: 'Sommeil', fields: ['sleepMin', 'sleepQ'] },
@@ -24,7 +25,11 @@ const PAGES = {
 const PERIODS = [['jours', '30 jours'], ['semaines', 'Semaines'], ['mois', 'Mois']];
 
 export default function metricView(root, pageId) {
-  const def = PAGES[pageId];
+  // Nutrition : les courbes suivent sa personnalisation (calories et macros choisies, ou qualité des repas)
+  const nut = nutritionMode(state.settings);
+  const def = pageId === 'nutrition'
+    ? { title: 'Nutrition', fields: nut.mode === 'quality' ? ['foodQ'] : nut.mode === 'kcal' ? ['kcal', ...nut.macros] : [] }
+    : PAGES[pageId];
   const today = todayKey();
   const goals = state.settings.goals;
   const key = `period:${pageId}`;

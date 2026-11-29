@@ -17,10 +17,12 @@ import { openWatering } from '../components/water.js';
 import { account } from '../core/cloud.js';
 import { fmtNum, fmtClock, fmtSleep, parseNum } from '../core/format.js';
 import { debounce } from '../core/util.js';
-import { toast, sheet, toastQueue, sheetOpen } from '../core/ui.js';
-import { allWidgets, cleanWidgets, flameRules, toggleHabit, habitsComplete, reconcileHabits, CUSTOM_KINDS, customDone, customSummary, toggleCustomItem } from '../core/prefs.js';
+import { toast, sheet, sheetOpen } from '../core/ui.js';
+import { openNutritionSetup } from '../components/nutrition-setup.js';
+import { allWidgets, cleanWidgets, flameRules, toggleHabit, habitsComplete, reconcileHabits, CUSTOM_KINDS, customDone, customSummary, toggleCustomItem, nutritionMode, nutritionFields, FOOD_QUALITY } from '../core/prefs.js';
 import { startTour } from '../components/tour.js';
 import { inboxCount, takeDrops } from '../core/social.js';
+import { openDropReceived } from '../components/friend-profile.js';
 import { habitsEditor } from '../components/prefs-ui.js';
 import { haptic } from '../core/feedback.js';
 import { dayRings } from '../components/ring.js';
@@ -448,18 +450,46 @@ export default function home(root, dateParam) {
     ],
   });
 
-  // --- Nutrition ---
+  // --- Nutrition (personnalisable : calories avec ou sans macros, qualité des repas, oui / non) ---
+  const nut = nutritionMode(state.settings);
+  const nutFields = nutritionFields(nut);
+  const NUT_FIELDS = { kcal: ['Calories', 'kcal', 2500], prot: ['Protéines', 'g', 150], carbs: ['Glucides', 'g', 250], fat: ['Lipides', 'g', 70] };
+  let foodQ = d0.foodQ ?? null;
+  const foodWrap = h('div', { class: 'moods food-q', role: 'radiogroup', 'aria-label': 'Qualité des repas' });
+  const foodLabel = h('div', { class: 'rb-hint' });
+  const renderFood = () => {
+    foodLabel.textContent = foodQ ? FOOD_QUALITY[foodQ].label : 'Comment as-tu mangé aujourd’hui ?';
+    foodWrap.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', {
+      class: `mood ${n === foodQ ? 'sel' : ''}`, role: 'radio', 'aria-checked': String(n === foodQ), 'aria-label': FOOD_QUALITY[n].label,
+      onClick: () => { foodQ = foodQ === n ? null : n; renderFood(); haptic(); saveNow('foodQ', foodQ); },
+    }, FOOD_QUALITY[n].emoji)));
+  };
+  renderFood();
+  const ateBtn = h('button', { class: 'nut-check' });
+  const renderAte = () => {
+    const on = !!day().ateWell;
+    ateBtn.classList.toggle('on', on);
+    ateBtn.setAttribute('aria-pressed', String(on));
+    ateBtn.replaceChildren(h('span', { class: 'nut-check-box' }, on ? icon('check', 18) : ''), 'J’ai bien mangé aujourd’hui');
+  };
+  ateBtn.addEventListener('click', () => { saveNow('ateWell', day().ateWell ? null : true); renderAte(); haptic(); });
+  renderAte();
   builders.nutrition = () => rubric({
-    id: 'nutrition', color: 'var(--c-kcal)', iconName: 'flame', title: 'Nutrition', chartTo: '/metric/nutrition',
+    id: 'nutrition', color: 'var(--c-kcal)', iconName: 'flame', title: 'Nutrition', chartTo: nut.mode === 'check' ? null : '/metric/nutrition',
     summary: () => {
       const d = day();
-      if (d.kcal == null && d.prot == null) return null;
-      return [d.kcal != null ? `${fmtNum(d.kcal)} kcal` : '', d.prot != null ? `${fmtNum(d.prot)} g` : ''].filter(Boolean).join(' · ');
+      if (nut.mode === 'quality') return d.foodQ ? `${FOOD_QUALITY[d.foodQ].emoji} ${FOOD_QUALITY[d.foodQ].label}` : null;
+      if (nut.mode === 'check') return d.ateWell ? 'Fait' : null;
+      const parts = nutFields.filter((f) => d[f] != null).map((f) => (f === 'kcal' ? `${fmtNum(d.kcal)} kcal` : `${fmtNum(d[f])} g`));
+      return parts.length ? parts.join(' · ') : null;
     },
-    done: () => day().kcal != null && day().prot != null,
-    body: h('div', { class: 'mf-grid' },
-      metricField('kcal', 'Calories', 'kcal', String(goals.kcal || 2500)),
-      metricField('prot', 'Protéines', 'g', String(goals.prot || 150))),
+    done: () => nutFields.every((f) => day()[f] != null),
+    body: [
+      nut.mode === 'quality' ? [foodWrap, foodLabel]
+        : nut.mode === 'check' ? ateBtn
+          : h('div', { class: 'mf-grid' }, nutFields.map((f) => metricField(f, NUT_FIELDS[f][0], NUT_FIELDS[f][1], String(goals[f] || NUT_FIELDS[f][2])))),
+      h('button', { class: 'link-btn rb-edit', onClick: () => openNutritionSetup({ onDone: reflow }) }, 'Personnaliser'),
+    ],
   });
 
   // --- Pas ---
@@ -663,9 +693,15 @@ export default function home(root, dateParam) {
     takeDrops().then((list) => {
       if (!list.length || !document.body.contains(dock)) return;
       const names = [...new Set(list.map((x) => x.name || 'Un ami'))];
-      const who = names.length > 2 ? `${names.slice(0, 2).join(', ')} et ${names.length - 2} autre${names.length > 3 ? 's' : ''}` : names.join(' et ');
-      toastQueue(`💧 ${who} ${names.length > 1 ? 't’ont envoyé des gouttes' : 't’a envoyé une goutte'} pour t’encourager. À toi d’arroser !`, { duration: 5000 });
       haptic();
+      const show = () => openDropReceived({ names, friendId: names.length === 1 ? list[0].id : null });
+      // Pas par-dessus une autre fenêtre (tutoriel, bilan…) : on attend qu'elle se ferme
+      const tryShow = (n = 0) => {
+        if (!document.body.contains(dock)) return;
+        if (sheetOpen() || document.querySelector('.tour, .water-screen')) return n < 20 && setTimeout(() => tryShow(n + 1), 1500);
+        show();
+      };
+      setTimeout(tryShow, 900);
     }).catch(() => {});
   }
 

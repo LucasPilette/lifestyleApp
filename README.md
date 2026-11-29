@@ -10,7 +10,7 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
 ## Fonctionnalités
 
 - **Onboarding** (première ouverture), court : intro racontée (écran noir, « Bonjour. », le prénom, la planète
-  endormie et la dernière graine), puis photo et prénom, thème, **un centre d'intérêt** (sport, alimentation, sommeil,
+  endormie et la dernière graine), puis photo et prénom, thème, **jusqu'à 3 centres d'intérêt** (sport, alimentation, sommeil,
   bien-être, activité, santé, routines), les **objectifs du jour** proposés en fonction (à garder ou retirer), amis et
   notifications (avec un exemple de notification), et l'**e-mail** qui crée le compte (code reçu par e-mail, « Plus tard »
   possible). Tout se modifie ensuite dans le **Profil**.
@@ -18,6 +18,11 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
   et des modèles prêts à l'emploi : **Traitement** 💊 (une liste, un élément par médicament ou par prise), Eau, Méditation,
   Lecture. « Modifier » sous les objectifs : retirer, réordonner, choisir ce qui arrose la graine 💧 ; « Ajouter » :
   un objectif tout prêt ou le sien (liste à cocher, oui / non, émoji, chiffre, texte).
+- **Nutrition personnalisable** (à l'ajout, dans l'onboarding ou « Personnaliser ») : calories avec ou sans
+  protéines, glucides, lipides au choix ; qualité des repas (note de 1 à 5) ; ou simple oui / non.
+- **Goutte reçue** : un écran avec la goutte qui tombe sur sa plante et « Dire merci » ; aperçu de ce que reçoit
+  un ami depuis son profil. **Aperçu de son propre profil** (Profil → Ce que voient mes amis). Dans le feed, la photo
+  d'un auteur ouvre son profil, avec « Envoyer un message privé ».
 - **Arrosage** : quand la journée est réussie, la graine attend son eau ; on l'arrose soi-même (arrosoir, gouttes, +1 jour).
   La croissance est comptée de toute façon. Au premier arrosage : partager sa plante ou inviter des amis.
 - **Tutoriel** : 3 fenêtres (la graine, les objectifs, les modifier) ; chaque onglet s'explique à sa première ouverture.

@@ -7,11 +7,12 @@ import { h, icon } from '../core/dom.js';
 import { state, updateSettings, markOnboarded, updateMeta } from '../core/store.js';
 import { navigate } from '../core/router.js';
 import { toast, toggle } from '../core/ui.js';
-import { WIDGETS, WIDGET_IDS, INTERESTS, PRESETS, PRESET_IDS, objectivesForInterest, presetWidget, cleanWidgets, focusForWidgets, defaultFlameFor } from '../core/prefs.js';
+import { WIDGETS, WIDGET_IDS, INTERESTS, PRESETS, PRESET_IDS, presetWidget, cleanWidgets, focusForWidgets, defaultFlameFor, nutritionMode, objectivesForInterests, MAX_INTERESTS } from '../core/prefs.js';
 import { applyTheme } from '../core/theme.js';
 import { goalsFromWidgets } from '../core/goals.js';
 import { uid } from '../core/util.js';
 import { themePicker, habitsEditor, notificationToggle } from '../components/prefs-ui.js';
+import { nutritionPicker } from '../components/nutrition-setup.js';
 import { isConfigured, ensureProfile, setAvatar, ping } from '../core/social.js';
 import { linkEmail, confirmEmail, authMessage } from '../core/supabase.js';
 import { account, uploadBackup } from '../core/cloud.js';
@@ -28,23 +29,26 @@ export default function welcomeView(root) {
   const prefill = !!state.meta.legacyUser || !!state.meta.onboarded;
   const customs = st.customWidgets || [];
   const shown = cleanWidgets(st.widgets, customs);
-  const interest0 = st.focus?.[0] || (prefill ? focusForWidgets(st.widgets)[0] : null) || null;
+  const known = new Set(INTERESTS.map((x) => x.id));
+  const interests0 = (st.focus?.length ? st.focus : prefill ? focusForWidgets(st.widgets) : []).filter((x) => known.has(x)).slice(0, MAX_INTERESTS);
   const d = {
     name: st.name || '',
     theme: st.theme,
     mode: st.mode,
-    interest: interest0,
+    interests: interests0,
     // Objectifs choisis : intégrés (ids de WIDGETS) et modèles (traitement, eau…)
     widgets: prefill ? shown.filter((w) => WIDGETS[w]) : [],
     presets: prefill ? PRESET_IDS.filter((k) => customs.some((c) => c.preset === k && shown.includes(c.id))) : [],
     habits: [...(st.habits || [])],
+    nutrition: nutritionMode(st),
     treatments: customs.find((c) => c.preset === 'treatment')?.items || [{ id: uid(), name: 'Mon traitement' }],
     notifications: !!st.notifications?.enabled,
     avatar: st.avatar || null,
     share: prefill ? !!st.shareActivity : true,
   };
-  // Objectifs recalculés seulement quand le centre d'intérêt change.
-  let objectivesFor = prefill ? d.interest : null;
+  // Objectifs recalculés seulement quand les centres d'intérêt changent.
+  const interestKey = () => [...d.interests].sort().join(',');
+  let objectivesFor = prefill ? interestKey() : null;
   // Compte : 'email' (saisie), 'code' (code envoyé), 'done' (sécurisé)
   const acct = { phase: account() ? 'done' : 'email', email: '', busy: false };
   const steps = ['identity', 'theme', 'interest', 'objectives', 'friends', ...(isConfigured() && !account() ? ['account'] : [])];
@@ -60,11 +64,11 @@ export default function welcomeView(root) {
 
   function go(n) {
     step = Math.max(0, Math.min(steps.length - 1, n));
-    if (steps[step] === 'objectives' && objectivesFor !== d.interest) {
-      const o = objectivesForInterest(d.interest);
+    if (steps[step] === 'objectives' && objectivesFor !== interestKey()) {
+      const o = objectivesForInterests(d.interests);
       d.widgets = o.widgets;
       d.presets = o.presets;
-      objectivesFor = d.interest;
+      objectivesFor = interestKey();
     }
     render();
     window.scrollTo(0, 0);
@@ -73,7 +77,7 @@ export default function welcomeView(root) {
   async function next() {
     const id = steps[step];
     if (id === 'identity' && !d.name.trim()) return toast('Indique ton prénom');
-    if (id === 'interest' && !d.interest) return toast('Choisis ce qui t’intéresse le plus');
+    if (id === 'interest' && !d.interests.length) return toast('Choisis au moins un centre d’intérêt');
     if (id === 'objectives' && !d.widgets.length && !d.presets.length) return toast('Garde au moins un objectif');
     if (id === 'account' && acct.phase !== 'done') return accountAction();
     if (step === steps.length - 1) return finish();
@@ -136,26 +140,40 @@ export default function welcomeView(root) {
     ];
   }
 
-  // 3. Centre d'intérêt (un seul choix)
+  // 3. Centres d'intérêt (3 au plus)
   function stepInterest() {
-    const wrap = h('div', { class: 'check-list', role: 'radiogroup', 'aria-label': 'Centre d’intérêt' });
-    const draw = () => wrap.replaceChildren(...INTERESTS.map((x) => h('button', {
-      class: `check-card ${d.interest === x.id ? 'sel' : ''}`, role: 'radio', 'aria-checked': String(d.interest === x.id),
-      onClick: () => { d.interest = x.id; haptic(); draw(); },
-    },
-      h('span', { class: 'cc-icon' }, icon(x.icon, 20)),
-      h('span', { class: 'cc-txt' }, h('b', null, x.label), h('span', null, x.sub)),
-      h('span', { class: 'cc-box round', 'aria-hidden': 'true' }, d.interest === x.id ? icon('check', 16) : null))));
+    const wrap = h('div', { class: 'check-list', 'aria-label': 'Centres d’intérêt' });
+    const count = h('p', { class: 'ob-sub ob-small ob-count' });
+    const draw = () => {
+      count.textContent = `${d.interests.length} sur ${MAX_INTERESTS}`;
+      wrap.replaceChildren(...INTERESTS.map((x) => {
+        const on = d.interests.includes(x.id);
+        return h('button', {
+          class: `check-card ${on ? 'sel' : ''}`, role: 'checkbox', 'aria-checked': String(on),
+          onClick: () => {
+            if (on) d.interests = d.interests.filter((y) => y !== x.id);
+            else if (d.interests.length >= MAX_INTERESTS) return toast(`${MAX_INTERESTS} centres d’intérêt au plus`);
+            else d.interests = [...d.interests, x.id];
+            haptic();
+            draw();
+          },
+        },
+          h('span', { class: 'cc-icon' }, icon(x.icon, 20)),
+          h('span', { class: 'cc-txt' }, h('b', null, x.label), h('span', null, x.sub)),
+          h('span', { class: 'cc-box', 'aria-hidden': 'true' }, on ? icon('check', 16) : null));
+      }));
+    };
     draw();
     return [
-      ...title(`Qu’est-ce qui t’intéresse le plus${d.name.trim() ? `, ${d.name.trim()}` : ''} ?`, 'Choisis un centre d’intérêt : on te propose des objectifs du jour en fonction.'),
+      ...title(`Qu’est-ce qui t’intéresse${d.name.trim() ? `, ${d.name.trim()}` : ''} ?`, `Choisis jusqu’à ${MAX_INTERESTS} centres d’intérêt : on te propose des objectifs du jour en fonction.`),
+      count,
       wrap,
     ];
   }
 
   // 4. Objectifs proposés : à garder ou retirer (les suggestions d'abord), créer les siens viendra dans l'app
   function stepObjectives() {
-    const sugg = objectivesForInterest(d.interest);
+    const sugg = objectivesForInterests(d.interests);
     const ids = [
       ...sugg.widgets.map((w) => ({ w })), ...sugg.presets.map((p) => ({ p })),
       ...WIDGET_IDS.filter((w) => !sugg.widgets.includes(w)).map((w) => ({ w })),
@@ -173,6 +191,8 @@ export default function welcomeView(root) {
       // Routines et traitements : la liste se remplit tout de suite
       const extra = on && w === 'routines'
         ? habitsEditor({ value: d.habits, onChange: (v) => { d.habits = v; } })
+        : on && w === 'nutrition'
+          ? nutritionPicker({ value: d.nutrition, onChange: (v) => { d.nutrition = v; } })
         : on && p === 'treatment'
           ? habitsEditor({ value: d.treatments, placeholder: 'Ajouter un traitement', suggestions: false, empty: 'Ajoute au moins un traitement.', onChange: (v) => { d.treatments = v; } })
           : null;
@@ -301,11 +321,12 @@ export default function welcomeView(root) {
       name: d.name.trim(),
       theme: d.theme,
       mode: d.mode,
-      focus: d.interest ? [d.interest] : [],
+      focus: d.interests,
       customWidgets,
       widgets,
       flame,
       habits: d.habits,
+      nutrition: d.nutrition,
       notifications: { enabled: d.notifications },
       shareActivity: d.share,
       // Nouveau compte : des cibles simples par défaut (modifiables dans les paramètres)
