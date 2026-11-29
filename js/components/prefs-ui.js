@@ -112,7 +112,7 @@ export function flameToggle(on, onChange, { compact = false } = {}) {
 }
 
 /** Liste d'habitudes : ajout libre, suggestions, suppression. onChange(habits) */
-export function habitsEditor({ value, onChange, placeholder = 'Nouvelle habitude (ex. 🧘 Méditer)' }) {
+export function habitsEditor({ value, onChange, placeholder = 'Nouvelle habitude (ex. 🧘 Méditer)', suggestions = true, empty = 'Aucune habitude pour l’instant.' }) {
   let habits = [...value];
   const wrap = h('div', { class: 'habits-editor' });
   const input = h('input', { class: 'text-input', type: 'text', maxlength: 40, placeholder, enterkeyhint: 'done' });
@@ -120,7 +120,7 @@ export function habitsEditor({ value, onChange, placeholder = 'Nouvelle habitude
     const n = (name ?? input.value).trim();
     if (!n) return;
     if (habits.some((x) => x.name.toLowerCase() === n.toLowerCase())) {
-      toast('Cette habitude existe déjà');
+      toast('Déjà dans la liste');
       return;
     }
     habits = [...habits, { id: uid(), name: n }];
@@ -142,9 +142,9 @@ export function habitsEditor({ value, onChange, placeholder = 'Nouvelle habitude
       h('div', { class: 'habit-item' },
         h('span', null, x.name),
         h('button', { class: 'icon-btn small', 'aria-label': `Supprimer ${x.name}`, onClick: () => { habits = habits.filter((y) => y.id !== x.id); render(); onChange(habits); } }, icon('x', 16)))));
-    if (!habits.length) list.append(h('div', { class: 'faint habit-empty' }, 'Aucune habitude pour l’instant.'));
+    if (!habits.length) list.append(h('div', { class: 'faint habit-empty' }, empty));
     const names = new Set(habits.map((x) => x.name.toLowerCase()));
-    sugg.replaceChildren(...HABIT_SUGGESTIONS.filter((s) => !names.has(s.toLowerCase())).map((s) =>
+    sugg.replaceChildren(...(suggestions ? HABIT_SUGGESTIONS : []).filter((s) => !names.has(s.toLowerCase())).map((s) =>
       h('button', { class: 'chip', onClick: () => add(s) }, icon('plus', 13), s)));
   };
   render();

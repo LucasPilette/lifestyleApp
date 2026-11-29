@@ -33,6 +33,51 @@ export const FOCUS = [
   { id: 'routines', label: 'Routines', sub: 'Créer de bonnes habitudes', icon: 'check', widgets: ['routines'] },
 ];
 
+/**
+ * Objectifs personnalisés prêts à l'emploi : créés comme widgets personnalisés (modifiables ensuite), avec `preset`.
+ * water : arrose la graine par défaut.
+ */
+export const PRESETS = {
+  treatment: { label: 'Traitement', emoji: '💊', desc: 'Ta prise de médicaments : un ou plusieurs traitements', kind: 'checklist', color: '#60a5fa', water: true, items: ['Mon traitement'] },
+  water: { label: 'Eau', emoji: '💧', desc: 'Les verres d’eau de la journée', kind: 'number', color: '#22c3d6', water: false, unit: 'verres', target: 8, dir: 'min', step: 1 },
+  meditation: { label: 'Méditation', emoji: '🧘', desc: 'Quelques minutes au calme', kind: 'check', color: '#a78bfa', water: true },
+  reading: { label: 'Lecture', emoji: '📖', desc: 'Lire un peu chaque jour', kind: 'check', color: '#fbbf24', water: true },
+};
+export const PRESET_IDS = Object.keys(PRESETS);
+
+/** Widget personnalisé créé depuis un modèle (`items` : [{ id, name }] pour une liste, ex. plusieurs traitements). */
+export function presetWidget(key, { id, items = [] } = {}) {
+  const p = PRESETS[key];
+  if (!p) return null;
+  const w = { id, preset: key, kind: p.kind, name: p.label, emoji: p.emoji, color: p.color };
+  if (p.kind === 'checklist') w.items = items.length ? items : p.items.map((name, i) => ({ id: `${id}_${i}`, name }));
+  if (p.kind === 'number') Object.assign(w, { unit: p.unit, target: p.target, dir: p.dir, decimals: false, step: p.step });
+  return w;
+}
+
+/**
+ * Centres d'intérêt de l'onboarding : chacun propose des objectifs (ids de WIDGETS, ou « p:<modèle> » pour PRESETS).
+ * Le premier choix devient settings.focus (compatibilité avec FOCUS).
+ */
+export const INTERESTS = [
+  { id: 'sport', label: 'Sport', sub: 'Séances, charges, records', icon: 'dumbbell', objectives: ['training', 'sleep', 'nutrition'] },
+  { id: 'diet', label: 'Alimentation', sub: 'Calories, protéines, poids', icon: 'flame', objectives: ['nutrition', 'weight', 'p:water'] },
+  { id: 'sleep', label: 'Sommeil', sub: 'Mieux dormir, plus régulièrement', icon: 'moon', objectives: ['sleep', 'mood', 'p:meditation'] },
+  { id: 'wellbeing', label: 'Bien-être', sub: 'Humeur, calme, moments pour soi', icon: 'smile', objectives: ['mood', 'sleep', 'p:meditation'] },
+  { id: 'activity', label: 'Activité', sub: 'Bouger plus au quotidien', icon: 'steps', objectives: ['steps', 'sleep', 'p:water'] },
+  { id: 'health', label: 'Santé', sub: 'Traitement, sommeil, humeur', icon: 'heart', objectives: ['p:treatment', 'sleep', 'mood'] },
+  { id: 'routines', label: 'Routines', sub: 'Créer de bonnes habitudes', icon: 'check', objectives: ['routines', 'mood', 'p:reading'] },
+];
+
+/** Objectifs proposés pour un centre d'intérêt : { widgets: ids intégrés (ordre canonique), presets: clés de modèles }. */
+export function objectivesForInterest(interestId) {
+  const list = INTERESTS.find((x) => x.id === interestId)?.objectives || [];
+  return {
+    widgets: WIDGET_IDS.filter((w) => list.includes(w)),
+    presets: list.filter((o) => o.startsWith('p:')).map((o) => o.slice(2)),
+  };
+}
+
 // Réglages historiques (avant l'onboarding) : tout l'accueil, flamme = sommeil + nutrition + humeur + séances.
 export const DEFAULT_WIDGETS = ['sleep', 'mood', 'weight', 'nutrition', 'steps', 'training'];
 export const DEFAULT_FLAME = ['sleep', 'nutrition', 'mood', 'training'];

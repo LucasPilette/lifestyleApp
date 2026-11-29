@@ -9,6 +9,7 @@ import { dayChecklist, weekTraining } from './metrics.js';
 import { myGrowth } from './plant-state.js';
 import { todoItems, frenchList } from './greeting.js';
 import { flameRules } from './prefs.js';
+import { showcaseOf } from './showcase.js';
 
 export { isConfigured };
 
@@ -232,8 +233,13 @@ function statusPayload(today, g) {
     // Bilan du dimanche (privé) : jours arrosés de la semaine en cours
     week_watered: [...g.watered].filter((k) => k >= ws && k <= today).length,
     week_start: ws,
+    // Vitrine du profil (visible des amis) : seulement ce que l'utilisateur a choisi
+    showcase: showcaseOf(state.settings, { days: state.days, sessions: doneSessions(), exercises: state.exercises, today, g }),
   };
 }
+
+/** Colonnes récentes : ignorées si le serveur n'a pas encore le script SQL à jour. */
+const OPTIONAL_COLS = ['week_watered', 'week_start', 'showcase'];
 
 // Le serveur peut ne pas avoir encore les colonnes du bilan ni les jours arrosés (script SQL pas relancé).
 let weekCols = true;
@@ -262,10 +268,7 @@ export async function pushStatus() {
   const today = todayKey();
   const g = myGrowth(today);
   const body = statusPayload(today, g);
-  if (!weekCols) {
-    delete body.week_watered;
-    delete body.week_start;
-  }
+  if (!weekCols) OPTIONAL_COLS.forEach((k) => delete body[k]);
   const key = JSON.stringify(body);
   syncWaterings(today, g).catch((e) => console.warn('Arrosages', e.message));
   if (key === lastPushed) return;
@@ -274,10 +277,9 @@ export async function pushStatus() {
   try {
     await patch(body);
   } catch (e) {
-    if (!weekCols || !(e?.code === 'PGRST204' || e?.code === '42703' || /week_/.test(e?.message || ''))) throw e;
+    if (!weekCols || !(e?.code === 'PGRST204' || e?.code === '42703' || /week_|showcase/.test(e?.message || ''))) throw e;
     weekCols = false;
-    delete body.week_watered;
-    delete body.week_start;
+    OPTIONAL_COLS.forEach((k) => delete body[k]);
     await patch(body);
   }
   lastPushed = key;
@@ -327,6 +329,71 @@ export async function takeDrops() {
     throw e;
   }
 }
+
+// --- Discussion effacée, streak à deux ---------------------------------------------------
+
+/** Efface la discussion (ami ou groupe) de son côté : l'autre garde ses messages. */
+export async function clearChat(peerId) {
+  try {
+    await rpc('clear_chat', { p_peer: peerId });
+  } catch (e) {
+    if (missingFn(e)) throw new Error('Arrive avec la prochaine mise à jour du serveur.');
+    throw e;
+  }
+  resetInbox();
+}
+
+/** Plante une graine à deux avec un ami (elle pousse les jours où vous arrosez tous les deux). */
+export async function startDuo(id) {
+  let r;
+  try {
+    r = await rpc('start_duo', { p_other: id });
+  } catch (e) {
+    if (missingFn(e)) throw new Error('La streak à deux arrive avec la prochaine mise à jour du serveur.');
+    throw e;
+  }
+  if (r?.status === 'started') notify('duo', id);
+  return r?.status || 'started';
+}
+export const stopDuo = (id) => rpc('stop_duo', { p_other: id });
+
+// --- Feed ------------------------------------------------------------------------------
+// Publications visibles par tous ses amis (carte partagée et / ou texte), réactions et commentaires.
+
+const feedMissing = () => new Error('Le feed arrive avec la prochaine mise à jour du serveur.');
+
+/** Mes publications et celles de mes amis, les plus récentes d'abord (before : id pour charger la suite). */
+export async function listFeed(before = null) {
+  await ensureProfile();
+  try {
+    return (await rpc('my_feed', { p_before: before })) || [];
+  } catch (e) {
+    if (missingFn(e)) throw feedMissing();
+    throw e;
+  }
+}
+
+/** Publie dans son feed : body = texte (ou texte de repli de la carte), payload = carte facultative. */
+export async function createPost(body, payload = null) {
+  await ensureProfile();
+  try {
+    const rows = await rest('posts', { method: 'POST', body: { body, ...(payload ? { payload } : {}) }, prefer: 'return=representation' });
+    return rows?.[0];
+  } catch (e) {
+    if (e?.code === '42P01' || e?.code === 'PGRST205' || e?.status === 404) throw feedMissing();
+    throw e;
+  }
+}
+export const deletePost = (id) => rest(`posts?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+/** Réagit à une publication (même émoji = retirer). Renvoie les réactions à jour. */
+export const reactPost = (id, emoji) => rpc('react_post', { p_id: id, p_emoji: emoji });
+export const postComments = async (id) => (await rpc('post_comments_of', { p_post: id })) || [];
+export async function commentPost(id, body) {
+  const rows = await rest('post_comments', { method: 'POST', body: { post_id: id, body }, prefer: 'return=representation' });
+  notify('comment');
+  return rows?.[0];
+}
+export const deleteComment = (id) => rest(`post_comments?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // --- Arbre de groupe -------------------------------------------------------------------
 

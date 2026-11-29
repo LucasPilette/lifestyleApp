@@ -1,50 +1,53 @@
-// Onboarding : intro racontée (écran noir, prénom, la planète et la dernière graine), puis thème, objectifs de vie,
-// widgets de l'accueil, objectifs chiffrés + ce qui arrose la graine, notifications.
-// Pour une installation existante, tout est prérempli avec les réglages actuels et l'écran peut être passé.
+// Onboarding : intro racontée (écran noir, prénom, la planète et la dernière graine), puis, en peu d'écrans :
+// photo et prénom, thème, centre d'intérêt, objectifs proposés (à garder ou retirer), amis et notifications,
+// et l'e-mail qui sécurise le compte (sauvegarde en ligne). Le reste se découvre dans l'app.
+// Pour une installation existante ou un questionnaire refait, tout est prérempli et l'écran peut être passé.
 
-import { h, icon, numInput } from '../core/dom.js';
+import { h, icon } from '../core/dom.js';
 import { state, updateSettings, markOnboarded, updateMeta } from '../core/store.js';
 import { navigate } from '../core/router.js';
-import { stepper, toast, toggle } from '../core/ui.js';
-import { WIDGETS, cleanWidgets, widgetsForFocus, focusForWidgets, defaultFlameFor } from '../core/prefs.js';
+import { toast, toggle } from '../core/ui.js';
+import { WIDGETS, WIDGET_IDS, INTERESTS, PRESETS, PRESET_IDS, objectivesForInterest, presetWidget, cleanWidgets, focusForWidgets, defaultFlameFor } from '../core/prefs.js';
 import { applyTheme } from '../core/theme.js';
-import { lastValueBefore } from '../core/metrics.js';
-import { todayKey, addDays } from '../core/date.js';
-import { parseNum } from '../core/format.js';
-import { suggestDir, goalsFromWidgets } from '../core/goals.js';
-import { addToGoalList } from '../components/goal-editor.js';
-import { themePicker, focusPicker, widgetPicker, flameToggle, habitsEditor, notificationToggle } from '../components/prefs-ui.js';
+import { goalsFromWidgets } from '../core/goals.js';
+import { uid } from '../core/util.js';
+import { themePicker, habitsEditor, notificationToggle } from '../components/prefs-ui.js';
 import { isConfigured, ensureProfile, setAvatar, ping } from '../core/social.js';
+import { linkEmail, confirmEmail, authMessage } from '../core/supabase.js';
+import { account, uploadBackup } from '../core/cloud.js';
 import { openLoginSheet } from '../components/account.js';
 import { avatarEl, pickAvatar } from '../components/avatar.js';
 import { logoMark } from '../components/plant.js';
 import { haptic } from '../core/feedback.js';
 
-const STEPS = 5;
-const key = (a) => JSON.stringify([...a].sort());
+const validEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 
 export default function welcomeView(root) {
   const st = state.settings;
   // Installation existante ou questionnaire refait depuis le profil : tout est prérempli.
   const prefill = !!state.meta.legacyUser || !!state.meta.onboarded;
+  const customs = st.customWidgets || [];
+  const shown = cleanWidgets(st.widgets, customs);
+  const interest0 = st.focus?.[0] || (prefill ? focusForWidgets(st.widgets)[0] : null) || null;
   const d = {
     name: st.name || '',
     theme: st.theme,
     mode: st.mode,
-    focus: st.focus?.length ? [...st.focus] : prefill ? focusForWidgets(st.widgets) : [],
-    widgets: cleanWidgets(st.widgets),
-    flame: [...(st.flame || [])],
-    // Nouveau compte : pas de cible imposée (les valeurs par défaut servent d'exemple dans les champs).
-    goals: prefill ? { ...st.goals } : { ...st.goals, kcal: null, prot: null, steps: null },
-    weightTarget: st.objectives?.weight?.target ?? null,
+    interest: interest0,
+    // Objectifs choisis : intégrés (ids de WIDGETS) et modèles (traitement, eau…)
+    widgets: prefill ? shown.filter((w) => WIDGETS[w]) : [],
+    presets: prefill ? PRESET_IDS.filter((k) => customs.some((c) => c.preset === k && shown.includes(c.id))) : [],
     habits: [...(st.habits || [])],
+    treatments: customs.find((c) => c.preset === 'treatment')?.items || [{ id: uid(), name: 'Mon traitement' }],
     notifications: !!st.notifications?.enabled,
     avatar: st.avatar || null,
-    share: !!st.shareActivity,
+    share: prefill ? !!st.shareActivity : true,
   };
-  // Widgets / arrosage recalculés seulement si les choix précédents ont changé.
-  let widgetsFor = prefill ? key(d.focus) : null;
-  let flameFor = prefill ? key(d.widgets) : null;
+  // Objectifs recalculés seulement quand le centre d'intérêt change.
+  let objectivesFor = prefill ? d.interest : null;
+  // Compte : 'email' (saisie), 'code' (code envoyé), 'done' (sécurisé)
+  const acct = { phase: account() ? 'done' : 'email', email: '', busy: false };
+  const steps = ['identity', 'theme', 'interest', 'objectives', 'friends', ...(isConfigured() && !account() ? ['account'] : [])];
   let step = 0;
 
   const bar = h('div', { class: 'ob-progress', 'aria-hidden': 'true' });
@@ -56,54 +59,61 @@ export default function welcomeView(root) {
     : null;
 
   function go(n) {
-    step = Math.max(0, Math.min(STEPS - 1, n));
-    if (step === 2 && widgetsFor !== key(d.focus)) {
-      d.widgets = widgetsForFocus(d.focus);
-      widgetsFor = key(d.focus);
-    }
-    if (step === 3 && flameFor !== key(d.widgets)) {
-      d.flame = defaultFlameFor(d.widgets);
-      flameFor = key(d.widgets);
+    step = Math.max(0, Math.min(steps.length - 1, n));
+    if (steps[step] === 'objectives' && objectivesFor !== d.interest) {
+      const o = objectivesForInterest(d.interest);
+      d.widgets = o.widgets;
+      d.presets = o.presets;
+      objectivesFor = d.interest;
     }
     render();
     window.scrollTo(0, 0);
   }
 
-  function next() {
-    if (step === 0 && !d.name.trim()) return toast('Indique ton prénom');
-    if (step === 1 && !d.focus.length) return toast('Choisis au moins un objectif');
-    if (step === 2 && !d.widgets.length) return toast('Garde au moins un widget');
-    if (step === STEPS - 1) return finish();
+  async function next() {
+    const id = steps[step];
+    if (id === 'identity' && !d.name.trim()) return toast('Indique ton prénom');
+    if (id === 'interest' && !d.interest) return toast('Choisis ce qui t’intéresse le plus');
+    if (id === 'objectives' && !d.widgets.length && !d.presets.length) return toast('Garde au moins un objectif');
+    if (id === 'account' && acct.phase !== 'done') return accountAction();
+    if (step === steps.length - 1) return finish();
     go(step + 1);
   }
 
   function render() {
-    bar.replaceChildren(...Array.from({ length: STEPS }, (_, i) => h('i', { class: i <= step ? 'on' : '' })));
+    const id = steps[step];
+    const last = step === steps.length - 1;
+    bar.replaceChildren(...steps.map((_, i) => h('i', { class: i <= step ? 'on' : '' })));
     backBtn.style.visibility = step === 0 ? 'hidden' : 'visible';
-    nextBtn.replaceChildren(step === STEPS - 1 ? (prefill ? 'C’est parti' : 'Planter ma graine') : 'Continuer', icon(step === STEPS - 1 ? (prefill ? 'check' : 'st-sprout') : 'chevron', 18));
-    body.replaceChildren(...[stepIdentity, stepFocus, stepWidgets, stepGoals, stepFinal][step]());
+    let label = last ? (prefill ? 'C’est parti' : 'Planter ma graine') : 'Continuer';
+    let ic = last ? (prefill ? 'check' : 'st-sprout') : 'chevron';
+    if (id === 'account' && acct.phase === 'email') [label, ic] = ['Recevoir un code', 'mail'];
+    if (id === 'account' && acct.phase === 'code') [label, ic] = ['Valider le code', 'check'];
+    nextBtn.disabled = acct.busy;
+    nextBtn.replaceChildren(acct.busy ? h('span', { class: 'spinner' }) : '', label, acct.busy ? '' : icon(ic, 18));
+    body.replaceChildren(...{ identity: stepIdentity, theme: stepTheme, interest: stepInterest, objectives: stepObjectives, friends: stepFriends, account: stepAccount }[id]());
   }
 
   const title = (t, sub) => [h('h1', { class: 'ob-title' }, t), sub ? h('p', { class: 'ob-sub' }, sub) : null];
 
   /** Photo de profil (facultative) : touche le rond pour en choisir une. */
   function avatarPicker() {
-    const btn = h('button', { class: 'avatar-pick', 'aria-label': 'Photo de profil' });
-    const render = () => btn.replaceChildren(
-      d.avatar ? avatarEl({ name: d.name, url: d.avatar, size: 'big' }) : h('span', { class: 'avatar-empty' }, icon('user', 26)),
-      h('span', { class: 'avatar-badge' }, icon(d.avatar ? 'edit' : 'plus', 13)));
+    const btn = h('button', { class: 'avatar-pick big', 'aria-label': 'Photo de profil' });
+    const draw = () => btn.replaceChildren(
+      d.avatar ? avatarEl({ name: d.name, url: d.avatar, size: 'big' }) : h('span', { class: 'avatar-empty' }, icon('user', 34)),
+      h('span', { class: 'avatar-badge' }, icon(d.avatar ? 'edit' : 'plus', 14)));
     btn.addEventListener('click', () => {
       pickAvatar({ hasPhoto: !!d.avatar }).then((v) => {
         if (v === undefined) return;
         d.avatar = v;
-        render();
+        draw();
       });
     });
-    render();
+    draw();
     return btn;
   }
 
-  // 1. Prénom + thème
+  // 1. Photo et prénom
   function stepIdentity() {
     const input = h('input', {
       class: 'text-input ob-name', type: 'text', value: d.name, placeholder: 'Ton prénom', autocomplete: 'given-name',
@@ -113,154 +123,206 @@ export default function welcomeView(root) {
     input.addEventListener('keydown', (e) => e.key === 'Enter' && input.blur());
     return [
       logoMark(60, 'ob-logo'),
-      ...title(prefill ? 'Personnalise Grow' : 'Bienvenue sur Grow', prefill ? 'Ton compagnon du quotidien : sport, sommeil, nutrition, routines.' : 'Ta photo, ton prénom et les couleurs de ta planète.'),
-      h('label', { class: 'ob-label' }, 'Comment tu t’appelles ?'),
-      h('div', { class: 'ob-identity' }, avatarPicker(), input),
-      h('label', { class: 'ob-label' }, 'Choisis ton thème'),
+      ...title(prefill ? 'Personnalise Grow' : 'Bienvenue sur Grow', 'Ta photo (facultative) et ton prénom : c’est ce que verront tes amis.'),
+      h('div', { class: 'ob-identity-col' }, avatarPicker(), input),
+    ];
+  }
+
+  // 2. Thème
+  function stepTheme() {
+    return [
+      ...title('Les couleurs de ta planète', 'Choisis ton thème, en clair, en sombre ou selon ton téléphone. Tu pourras le changer quand tu veux.'),
       themePicker({ theme: d.theme, mode: d.mode, onChange: (t) => { Object.assign(d, t); applyTheme(t); } }),
     ];
   }
 
-  // 2. Objectifs de vie
-  function stepFocus() {
+  // 3. Centre d'intérêt (un seul choix)
+  function stepInterest() {
+    const wrap = h('div', { class: 'check-list', role: 'radiogroup', 'aria-label': 'Centre d’intérêt' });
+    const draw = () => wrap.replaceChildren(...INTERESTS.map((x) => h('button', {
+      class: `check-card ${d.interest === x.id ? 'sel' : ''}`, role: 'radio', 'aria-checked': String(d.interest === x.id),
+      onClick: () => { d.interest = x.id; haptic(); draw(); },
+    },
+      h('span', { class: 'cc-icon' }, icon(x.icon, 20)),
+      h('span', { class: 'cc-txt' }, h('b', null, x.label), h('span', null, x.sub)),
+      h('span', { class: 'cc-box round', 'aria-hidden': 'true' }, d.interest === x.id ? icon('check', 16) : null))));
+    draw();
     return [
-      ...title(`Qu’est-ce qui compte pour toi${d.name.trim() ? `, ${d.name.trim()}` : ''} ?`, 'Coche un ou plusieurs objectifs : on prépare ton accueil en fonction.'),
-      focusPicker({ value: d.focus, onChange: (v) => { d.focus = v; } }),
+      ...title(`Qu’est-ce qui t’intéresse le plus${d.name.trim() ? `, ${d.name.trim()}` : ''} ?`, 'Choisis un centre d’intérêt : on te propose des objectifs du jour en fonction.'),
+      wrap,
     ];
   }
 
-  // 3. Widgets de l'accueil
-  function stepWidgets() {
-    return [
-      ...title('Ton accueil', 'Voici les widgets proposés pour tes objectifs. Ajoute ou retire ce que tu veux, tu pourras changer plus tard.'),
-      widgetPicker({ value: d.widgets, suggested: widgetsForFocus(d.focus), onChange: (v) => { d.widgets = Object.keys(WIDGETS).filter((w) => v.includes(w)); } }),
+  // 4. Objectifs proposés : à garder ou retirer (les suggestions d'abord), créer les siens viendra dans l'app
+  function stepObjectives() {
+    const sugg = objectivesForInterest(d.interest);
+    const ids = [
+      ...sugg.widgets.map((w) => ({ w })), ...sugg.presets.map((p) => ({ p })),
+      ...WIDGET_IDS.filter((w) => !sugg.widgets.includes(w)).map((w) => ({ w })),
+      ...PRESET_IDS.filter((p) => !sugg.presets.includes(p)).map((p) => ({ p })),
     ];
-  }
-
-  // 4. Objectifs chiffrés + ce qui arrose la graine
-  function stepGoals() {
-    const cards = d.widgets.map((id) => goalCard(id));
-    return [
-      ...title('Tes objectifs', 'Fixe un objectif quand tu en as un (rien n’est obligatoire), et choisis ce qui arrose ta graine 💧 : ce que tu fais chaque jour pour la faire pousser.'),
-      ...cards,
-    ];
-  }
-
-  function goalCard(id) {
-    const w = WIDGETS[id];
-    const inFlame = d.flame.includes(id);
-    const flame = flameToggle(inFlame, (on) => {
-      d.flame = on ? [...d.flame, id] : d.flame.filter((x) => x !== id);
-    });
-    return h('section', { class: 'card ob-goal', style: { '--c': w.color } },
-      h('div', { class: 'ob-goal-head' }, h('span', { class: 'card-icon' }, icon(w.icon, 17)), h('h2', null, w.label), flame),
-      goalBody(id));
-  }
-
-  const numField = (label, unit, value, onValue, { decimal = false, placeholder = '' } = {}) => {
-    const input = numInput({
-      value: value != null ? String(value).replace('.', ',') : '', placeholder, decimal, label,
-      onInput: (e) => {
-        const v = parseNum(e.target.value);
-        onValue(v == null ? null : decimal ? Math.round(v * 10) / 10 : Math.round(v));
-      },
-    });
-    return h('div', { class: 'ob-field' }, h('span', { class: 'ob-field-label' }, label), h('div', { class: 'with-unit' }, input, h('span', { class: 'unit' }, unit)));
-  };
-
-  function goalBody(id) {
-    const g = d.goals;
-    if (id === 'sleep') {
-      const hIn = numInput({ value: g.sleepMin != null ? Math.floor(g.sleepMin / 60) : '', placeholder: '8', maxLength: 2, label: 'Heures de sommeil visées' });
-      const mIn = numInput({ value: g.sleepMin != null ? String(g.sleepMin % 60).padStart(2, '0') : '', placeholder: '00', maxLength: 2, label: 'Minutes' });
-      const read = () => {
-        const hh = parseNum(hIn.value);
-        const mm = parseNum(mIn.value);
-        g.sleepMin = hh == null && mm == null ? null : Math.min(14 * 60, (hh || 0) * 60 + Math.min(59, mm || 0));
+    const list = h('div', { class: 'ob-objectives' });
+    const row = ({ w, p }) => {
+      const def = w ? WIDGETS[w] : PRESETS[p];
+      const on = w ? d.widgets.includes(w) : d.presets.includes(p);
+      const set = (v) => {
+        if (w) d.widgets = WIDGET_IDS.filter((x) => (x === w ? v : d.widgets.includes(x)));
+        else d.presets = PRESET_IDS.filter((x) => (x === p ? v : d.presets.includes(x)));
+        draw();
       };
-      hIn.addEventListener('input', read);
-      mIn.addEventListener('input', read);
-      return h('div', { class: 'ob-field' }, h('span', { class: 'ob-field-label' }, 'Durée de sommeil visée'),
-        h('div', { class: 'duration' }, hIn, h('span', { class: 'unit' }, 'h'), mIn, h('span', { class: 'unit' }, 'min')));
-    }
-    if (id === 'nutrition') {
-      return h('div', { class: 'mf-grid' },
-        numField('Calories / jour', 'kcal', g.kcal, (v) => { g.kcal = v; }, { placeholder: '2500' }),
-        numField('Protéines / jour', 'g', g.prot, (v) => { g.prot = v; }, { placeholder: '150' }));
-    }
-    if (id === 'steps') return numField('Pas par jour', 'pas', g.steps, (v) => { g.steps = v; }, { placeholder: '8000' });
-    if (id === 'weight') {
-      const last = lastValueBefore(state.days, 'weight', addDays(todayKey(), 1));
-      return [
-        numField('Poids visé', 'kg', d.weightTarget, (v) => { d.weightTarget = v; }, { decimal: true, placeholder: last ? String(last.value).replace('.', ',') : '75' }),
-        h('div', { class: 'rb-hint' }, 'Pesée rappelée tous les 3 jours. Pour arroser ta graine, une pesée de moins de 3 jours suffit.'),
-      ];
-    }
-    if (id === 'training') {
-      return h('div', { class: 'ed-line' }, h('span', null, 'Séances minimum par semaine'),
-        stepper({ value: g.minSessions || 3, step: 1, min: 1, max: 7, format: String, onChange: (v) => { g.minSessions = v; } }));
-    }
-    if (id === 'mood') return h('div', { class: 'rb-hint' }, 'Pas d’objectif chiffré : note simplement comment tu te sens chaque jour.');
-    if (id === 'routines') {
-      return [
-        h('div', { class: 'rb-hint', style: { marginTop: 0 } }, 'Tes habitudes du quotidien, à cocher chaque jour. Pour arroser ta graine : toutes cochées.'),
-        habitsEditor({ value: d.habits, onChange: (v) => { d.habits = v; } }),
-      ];
-    }
-    return null;
+      // Routines et traitements : la liste se remplit tout de suite
+      const extra = on && w === 'routines'
+        ? habitsEditor({ value: d.habits, onChange: (v) => { d.habits = v; } })
+        : on && p === 'treatment'
+          ? habitsEditor({ value: d.treatments, placeholder: 'Ajouter un traitement', suggestions: false, empty: 'Ajoute au moins un traitement.', onChange: (v) => { d.treatments = v; } })
+          : null;
+      return h('div', { class: `ob-obj ${on ? 'on' : ''}`, style: { '--c': def.color } },
+        h('div', { class: 'ob-obj-row' },
+          h('span', { class: 'card-icon' }, w ? icon(def.icon, 17) : h('span', { class: 'rb-emoji' }, def.emoji)),
+          h('span', { class: 'ob-obj-txt' }, h('b', null, def.label), h('span', null, def.desc)),
+          toggle(on, set, def.label)),
+        extra);
+    };
+    const draw = () => list.replaceChildren(
+      h('div', { class: 'ob-obj-group' }, 'Proposés pour toi'),
+      ...ids.slice(0, sugg.widgets.length + sugg.presets.length).map(row),
+      h('div', { class: 'ob-obj-group' }, 'Autres objectifs'),
+      ...ids.slice(sugg.widgets.length + sugg.presets.length).map(row));
+    draw();
+    return [
+      ...title('Tes objectifs du jour', 'Garde ceux qui te parlent, retire les autres. Une journée où tout est fait arrose ta graine 💧. Tu pourras en créer d’autres dans l’app.'),
+      list,
+    ];
   }
 
-  // 5. Notifications + récapitulatif
-  function stepFinal() {
-    const flameTxt = d.flame.filter((f) => d.widgets.includes(f)).map((f) => (f === 'training' ? `${d.goals.minSessions || 3} séances / semaine` : WIDGETS[f].short));
+  // 5. Amis et notifications (avec un exemple de notification)
+  function stepFriends() {
+    const example = h('div', { class: 'ob-notif', 'aria-hidden': 'true' },
+      h('div', { class: 'ob-notif-icon' }, logoMark(26)),
+      h('div', { class: 'ob-notif-txt' },
+        h('div', { class: 'ob-notif-top' }, h('b', null, 'GROW'), h('span', null, 'maintenant')),
+        h('b', null, '💧 Camille a arrosé sa pousse'),
+        h('span', null, 'Sa pousse a 12 jours. Un petit bravo ? 👏')));
     return [
-      ...title('Toi et tes amis', 'Ajoute tes amis avec leur code pour vous encourager. Choisis ce que tu partages et ce que tu reçois.'),
+      ...title('Tes amis et toi', 'On avance mieux à plusieurs : vois vos plantes pousser et encouragez-vous.'),
+      example,
       h('div', { class: 'list' },
         h('div', { class: 'row' }, icon('smile', 20),
           h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Partager avec mes amis'),
-            h('div', { class: 'row-sub' }, 'Humeur du jour, séances, journées parfaites')),
+            h('div', { class: 'row-sub' }, 'Ta plante, ton humeur et tes séances')),
           toggle(d.share, (v) => { d.share = v; }, 'Partager')),
         notificationToggle(d.notifications, (v) => { d.notifications = v; })),
-      h('div', { class: 'card ob-recap' },
-        h('div', { class: 'ob-recap-line' }, icon('list', 18), h('span', null, h('b', null, 'Accueil : '), d.widgets.map((w) => WIDGETS[w].label).join(', '))),
-        h('div', { class: 'ob-recap-line' }, icon('drop', 18), h('span', null, h('b', null, 'Arrosage : '), flameTxt.length ? flameTxt.join(' + ') : 'rien pour l’instant')),
-        h('div', { class: 'ob-recap-line' }, icon('users', 18), h('span', null, h('b', null, 'Amis : '), 'ton code ami à 6 chiffres sera dans ton profil (menu ☰).'))),
-      h('p', { class: 'ob-sub', style: { fontSize: '13px' } }, 'Tout se modifie ensuite dans ton profil.'),
     ];
   }
 
+  // 6. E-mail : crée le compte qui garde tes données (code reçu par e-mail)
+  function stepAccount() {
+    if (acct.phase === 'done') {
+      return [...title('Compte créé ✓', `Tes données sont sauvegardées en ligne sur ${acct.email || account()?.email || 'ton compte'}. Il ne reste plus qu’à planter ta graine.`)];
+    }
+    if (acct.phase === 'code') {
+      const code = h('input', {
+        class: 'text-input tnum acct-code ob-code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 10,
+        placeholder: '123456', 'aria-label': 'Code reçu par e-mail', enterkeyhint: 'done',
+      });
+      code.addEventListener('input', () => { acct.code = code.value; });
+      code.addEventListener('keydown', (e) => e.key === 'Enter' && next());
+      setTimeout(() => code.focus(), 100);
+      return [
+        ...title('Vérifie tes e-mails', `Un code vient d’être envoyé à ${acct.email}. Regarde aussi dans les indésirables.`),
+        code,
+        h('button', { class: 'link-btn', onClick: () => { acct.phase = 'email'; render(); } }, 'Changer d’e-mail ou renvoyer le code'),
+      ];
+    }
+    const email = h('input', {
+      class: 'text-input', type: 'email', inputmode: 'email', autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false',
+      placeholder: 'ton@email.fr', value: acct.email, 'aria-label': 'Adresse e-mail', enterkeyhint: 'send',
+    });
+    email.addEventListener('input', () => { acct.email = email.value.trim().toLowerCase(); });
+    email.addEventListener('keydown', (e) => e.key === 'Enter' && next());
+    return [
+      ...title('Garde ta graine en sécurité', 'Ton e-mail crée ton compte : ta plante, tes amis et tes données sont sauvegardés en ligne, et tu les retrouves sur un nouveau téléphone.'),
+      email,
+      h('p', { class: 'ob-sub ob-small' }, 'Tu recevras un code à 6 chiffres. Pas de mot de passe, pas de pub.'),
+      h('button', { class: 'link-btn ob-later', onClick: finish }, 'Plus tard'),
+    ];
+  }
+
+  /** Bouton principal de l'étape « compte » : envoyer le code, puis le vérifier. */
+  async function accountAction() {
+    if (acct.busy) return;
+    if (acct.phase === 'email' && !validEmail(acct.email)) return toast('Cette adresse e-mail n’est pas valide');
+    if (acct.phase === 'code' && String(acct.code || '').replace(/\D/g, '').length < 6) return toast('Le code fait 6 chiffres');
+    acct.busy = true;
+    render();
+    try {
+      if (acct.phase === 'email') {
+        await ensureProfile();
+        const u = await linkEmail(acct.email);
+        // Serveur réglé sans confirmation : l'e-mail est déjà rattaché.
+        acct.phase = String(u?.email || '').toLowerCase() === acct.email && !u?.new_email ? 'done' : 'code';
+      } else {
+        await confirmEmail(acct.email, String(acct.code).replace(/\D/g, ''));
+        acct.phase = 'done';
+      }
+      if (acct.phase === 'done') {
+        await updateMeta({ account: { email: acct.email, at: Date.now() } });
+        haptic();
+      }
+    } catch (e) {
+      toast(authMessage(e), { duration: 4500 });
+    } finally {
+      acct.busy = false;
+      render();
+    }
+  }
+
   async function finish() {
-    const keptCustom = (st.widgets || []).filter((wid) => (st.customWidgets || []).some((c) => c.id === wid));
-    const goals = { ...d.goals };
+    const keptCustom = shown.filter((w) => customs.some((c) => c.id === w && !c.preset));
+    // Modèles choisis : on reprend l'objectif existant (questionnaire refait) ou on le crée.
+    let customWidgets = [...customs];
+    const presetIds = d.presets.map((k) => {
+      const existing = customWidgets.find((c) => c.preset === k);
+      if (existing) {
+        if (k === 'treatment' && d.treatments.length) customWidgets = customWidgets.map((c) => (c === existing ? { ...c, items: d.treatments } : c));
+        return existing.id;
+      }
+      const w = presetWidget(k, { id: `cw_${uid()}`, items: k === 'treatment' ? d.treatments : [] });
+      customWidgets.push(w);
+      return w.id;
+    });
+    const widgets = [...d.widgets, ...presetIds, ...keptCustom];
+    const flame = [
+      ...defaultFlameFor(d.widgets),
+      ...presetIds.filter((id) => PRESETS[customWidgets.find((c) => c.id === id)?.preset]?.water),
+      ...(st.flame || []).filter((f) => keptCustom.includes(f)),
+    ];
     updateSettings({
       name: d.name.trim(),
       theme: d.theme,
       mode: d.mode,
-      focus: d.focus,
-      // Les widgets personnalisés déjà affichés sont conservés (le questionnaire ne porte que sur les widgets intégrés).
-      widgets: [...d.widgets, ...keptCustom],
-      flame: [...d.flame.filter((f) => d.widgets.includes(f)), ...(st.flame || []).filter((f) => keptCustom.includes(f))],
-      goals,
+      focus: d.interest ? [d.interest] : [],
+      customWidgets,
+      widgets,
+      flame,
       habits: d.habits,
       notifications: { enabled: d.notifications },
       shareActivity: d.share,
+      // Nouveau compte : des cibles simples par défaut (modifiables dans les paramètres)
+      ...(prefill ? {} : { goals: { ...st.goals, kcal: null, prot: null, steps: 8000 } }),
     });
-    if (d.weightTarget != null && d.weightTarget !== st.objectives?.weight?.target) {
-      const last = lastValueBefore(state.days, 'weight', addDays(todayKey(), 1));
-      updateSettings({ objectives: { weight: { target: d.weightTarget, dir: suggestDir('weight', d.weightTarget, last?.value ?? null), start: last?.value ?? null, achievedAt: null } } });
-      if (prefill) addToGoalList('weight');
-    }
-    // Nouveau compte : ses objectifs sont ceux de ses widgets (sommeil visé, pas, séances par semaine, poids…).
+    // Nouveau compte : ses cibles à long terme sont celles de ses objectifs (sommeil visé, pas, séances…).
     if (!prefill) updateSettings({ goalList: goalsFromWidgets(state.settings).goalList, objectives: goalsFromWidgets(state.settings).objectives });
     if ((d.avatar || null) !== (st.avatar || null)) setAvatar(d.avatar);
     await markOnboarded();
     // Nouveau compte : 2 engrais offerts pour bien démarrer (visibles en haut à droite de l'accueil),
-    // et les courbes, objectifs et groupes qui se débloquent au fil des jours arrosés.
+    // et les courbes, cibles et groupes qui se débloquent au fil des jours arrosés.
     if (!prefill) {
       await updateMeta({ starterFertilizer: 2, progressive: true, unlocked: [] });
       ping('onboarded');
     }
     if (isConfigured()) ensureProfile({ force: true }).catch(() => {});
+    if (account()) uploadBackup().catch(() => {});
     toast(prefill ? `Bienvenue ${d.name.trim()} !` : `Ta graine est plantée, ${d.name.trim()} 🌱 Cadeau : 2 engrais pour bien démarrer.`, { duration: 4500 });
     navigate('/', { replace: true });
   }

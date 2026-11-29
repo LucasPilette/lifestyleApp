@@ -97,7 +97,7 @@ export function editGoal(key, { current = null, raise = false, isNew = false } =
         addToGoalList(key);
         done = true;
         close();
-        toast(`Objectif « ${def.label} » enregistré`);
+        toast(`Cible « ${def.label} » enregistrée`);
         resolve(true);
       };
 
@@ -110,13 +110,13 @@ export function editGoal(key, { current = null, raise = false, isNew = false } =
             : h('button', { class: 'btn danger', onClick: async () => {
               done = true;
               close();
-              if (await confirmSheet({ title: `Supprimer « ${def.label} » ?`, message: 'Tes données sont conservées ; seul l’objectif disparaît.', confirmLabel: 'Supprimer', danger: true })) {
+              if (await confirmSheet({ title: `Supprimer « ${def.label} » ?`, message: 'Tes données sont conservées ; seule la cible disparaît.', confirmLabel: 'Supprimer', danger: true })) {
                 removeGoal(key);
                 resolve(true);
               } else resolve(false);
             } }, 'Supprimer'),
           h('button', { class: 'btn primary', onClick: submit }, isNew ? 'Créer' : 'Enregistrer')),
       ];
-    }, { title: isNew ? `Nouvel objectif · ${def.label}` : raise ? `Viser plus haut · ${def.label}` : def.label, onClose: () => !done && resolve(false) });
+    }, { title: isNew ? `Nouvelle cible · ${def.label}` : raise ? `Viser plus haut · ${def.label}` : def.label, onClose: () => !done && resolve(false) });
   });
 }

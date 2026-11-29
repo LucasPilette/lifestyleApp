@@ -2,7 +2,7 @@
 // Le bloc ci-dessous est régénéré par `node tools/release.mjs` à chaque publication.
 
 // <generated>
-const VERSION = '2026.11.29-5254655';
+const VERSION = '2026.11.29-a79e74d';
 const ASSETS = [
   "./",
   "./css/app.css",
@@ -28,8 +28,10 @@ const ASSETS = [
   "./js/components/share-sheet.js",
   "./js/components/side-menu.js",
   "./js/components/stats-sheet.js",
+  "./js/components/swipe.js",
   "./js/components/tour.js",
   "./js/components/unlock.js",
+  "./js/components/water.js",
   "./js/config.js",
   "./js/core/cloud.js",
   "./js/core/date.js",
@@ -48,6 +50,7 @@ const ASSETS = [
   "./js/core/recap.js",
   "./js/core/router.js",
   "./js/core/share.js",
+  "./js/core/showcase.js",
   "./js/core/social.js",
   "./js/core/store.js",
   "./js/core/supabase.js",
@@ -60,6 +63,7 @@ const ASSETS = [
   "./js/main.js",
   "./js/views/coach.js",
   "./js/views/exercise.js",
+  "./js/views/feed.js",
   "./js/views/friends.js",
   "./js/views/goals.js",
   "./js/views/history.js",

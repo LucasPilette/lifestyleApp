@@ -892,3 +892,50 @@ test('déblocage progressif : nouveaux comptes seulement, jamais reverrouillé',
   assert.equal(u.nextUnlock({ progressive: true, unlocked: ['charts', 'goals', 'groups'] }), null);
   assert.equal(u.nextUnlock({}), null);
 });
+
+
+test('onboarding : objectifs proposés par centre d’intérêt, modèle « Traitement » en liste', async () => {
+  const p = await import('../js/core/prefs.js');
+  assert.deepEqual(p.objectivesForInterest('health'), { widgets: ['sleep', 'mood'], presets: ['treatment'] });
+  assert.deepEqual(p.objectivesForInterest('sport'), { widgets: ['sleep', 'nutrition', 'training'], presets: [] });
+  assert.deepEqual(p.objectivesForInterest('inconnu'), { widgets: [], presets: [] });
+  for (const x of p.INTERESTS) for (const o of x.objectives) assert.ok(p.WIDGETS[o] || p.PRESETS[o.slice(2)], o);
+  // Plusieurs traitements : une liste à cocher, faite quand tout est pris
+  const w = p.presetWidget('treatment', { id: 'cw_t', items: [{ id: 'a', name: 'Matin' }, { id: 'b', name: 'Soir' }] });
+  assert.deepEqual([w.kind, w.preset, w.name, w.items.length], ['checklist', 'treatment', 'Traitement', 2]);
+  const half = p.toggleCustomItem(null, 'a', w.items);
+  assert.equal(p.customDone(w, half), false);
+  assert.equal(p.customDone(w, p.toggleCustomItem(half, 'b', w.items)), true);
+  assert.equal(p.presetWidget('treatment', { id: 'cw_u' }).items[0].name, 'Mon traitement');
+  const water = p.presetWidget('water', { id: 'cw_w' });
+  assert.deepEqual([water.kind, water.unit, water.target, water.step], ['number', 'verres', 8, 1]);
+  // Arrosage : les modèles « à faire chaque jour » arrosent la graine
+  assert.deepEqual(p.PRESET_IDS.filter((k) => p.PRESETS[k].water), ['treatment', 'meditation', 'reading']);
+});
+
+test('feed : texte de repli d’une carte (pour ne pas l’afficher en double)', async () => {
+  const s = await import('../js/core/share.js');
+  const c = s.plantCard(12);
+  assert.equal(s.cardFallback(c.payload), c.body);
+  assert.equal(s.cardFallback(s.cleanCard(JSON.parse(JSON.stringify(c.payload)))), c.body);
+});
+
+
+test('vitrine du profil : rien par défaut, seulement ce qui est choisi', async () => {
+  const { showcaseOf } = await import('../js/core/showcase.js');
+  const gr = await import('../js/core/growth.js');
+  const { addDays, keysBetween } = await import('../js/core/date.js');
+  const today = '2026-11-29';
+  const days = new Map();
+  for (const k of keysBetween(addDays(today, -9), today)) if (k !== addDays(today, -2)) days.set(k, { mood: 4, sleepMin: 470, sleepQ: 4 });
+  const g = gr.growth(days, today, { items: ['mood'], weekly: false });
+  const base = { widgets: ['sleep', 'mood', 'training'], customWidgets: [], goals: { minSessions: 3 } };
+  assert.equal(showcaseOf(base, { days, today, g }), null);
+  assert.equal(showcaseOf({ ...base, showcase: { plant: false, widgets: [], goals: [] } }, { days, today, g }), null);
+  const sc = showcaseOf({ ...base, showcase: { plant: true, widgets: ['mood', 'training', 'weight'], goals: [] } },
+    { days, today, g, sessions: [{ startedAt: new Date(today + 'T18:00:00').getTime() }] });
+  assert.deepEqual(sc.plant, { stage: g.stage.id, days: g.streak });
+  // Le poids n'est pas un objectif affiché : ignoré
+  assert.deepEqual(sc.objectives.map((o) => [o.label, o.value]), [['Humeur', '6/7 jours'], ['Entraînement', '1 séance cette semaine']]);
+  assert.equal(sc.targets, undefined);
+});

@@ -101,10 +101,13 @@ export function cleanCard(p) {
   };
 }
 
+/** Texte de repli d'une carte (aperçu, notification, ancienne version de l'app). */
+export const cardFallback = (p) => `${p.emoji} ${p.title} : ${p.value}${p.sub ? ` (${p.sub})` : ''}`;
+
 function card(type, emoji, title, value, sub = '', color = '', lines = [], extra = {}) {
   const payload = cleanCard({ type, emoji, title, value, sub, color, lines, ...extra });
   if (!payload.lines.length) delete payload.lines;
-  return { payload, body: `${emoji} ${title} : ${value}${sub ? ` (${sub})` : ''}` };
+  return { payload, body: cardFallback(payload) };
 }
 
 /** Ma plante (type « flame » gardé pour les anciennes versions de l'app). `g` : growth() ou nombre de jours de croissance. */
@@ -135,8 +138,8 @@ export function recapCard(r) {
 export function goalCard(r) {
   const target = r.cfg?.target != null ? r.def.fmt(r.cfg.target) : '';
   const value = r.value != null ? r.def.fmt(r.value) : '–';
-  if (r.status === 'met') return card('goal', '🏆', 'Objectif atteint', `${r.def.label} : ${value}`, target ? `objectif ${target}` : '', '#ffc23d');
-  return card('goal', '🎯', 'Mon objectif', `${r.def.label} : ${value}`, target ? `${Math.round((r.progress || 0) * 100)} % de ${target}` : '', r.def.color);
+  if (r.status === 'met') return card('goal', '🏆', 'Cible atteinte', `${r.def.label} : ${value}`, target ? `cible ${target}` : '', '#ffc23d');
+  return card('goal', '🎯', 'Ma cible', `${r.def.label} : ${value}`, target ? `${Math.round((r.progress || 0) * 100)} % de ${target}` : '', r.def.color);
 }
 
 /** Records battus lors des dernières séances (le plus récent d'abord, un par exercice). */

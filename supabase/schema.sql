@@ -213,6 +213,7 @@ language sql security definer set search_path = public as $$
 $$;
 
 -- Amis et demandes, avec dernier message, messages non lus et statut partagé.
+-- (Redéfinie en fin de fichier : discussion effacée, streak à deux, vitrine.)
 create or replace function public.my_friends() returns json
 language sql stable security definer set search_path = public as $$
   select coalesce(json_agg(x order by x.sort_at desc nulls last), '[]'::json) from (
@@ -389,6 +390,8 @@ declare
   v_ref text;
   m messages%rowtype;
   r profiles%rowtype;
+  cm record; -- commentaire (table créée plus bas)
+  post_author uuid;
   n int;
   gname text;
 begin
@@ -449,6 +452,26 @@ begin
       then grow_stage(r.flame, 'ta') else 'ta graine' end || ' aujourd’hui. Courage 🌱';
     v_url := case when are_friends(p_sender, p_other) then './#/friends/' || p_sender else './' end;
     v_tag := 'drop-' || p_sender; v_ref := p_other::text || ':' || current_date;
+  elsif p_kind = 'duo' then
+    -- Graine à deux plantée à l'instant avec cet ami
+    if p_other is null or not exists (
+      select 1 from duos where a = least(p_sender, p_other) and b = greatest(p_sender, p_other)
+        and created_by = p_sender and created_at > now() - interval '5 minutes'
+    ) then return null; end if;
+    recipients := array[p_other];
+    v_title := '🌱 ' || who || ' a planté une graine à deux avec toi';
+    v_body := 'Elle pousse chaque jour où vous arrosez tous les deux. À vous de jouer !';
+    v_url := './#/friends/' || p_sender; v_tag := 'duo-' || p_sender; v_ref := p_other::text;
+  elsif p_kind = 'comment' then
+    -- Commentaire publié à l'instant : prévenir l'auteur de la publication (s'il n'est pas l'auteur du commentaire).
+    select * into cm from post_comments where author = p_sender order by id desc limit 1;
+    if not found or cm.created_at < now() - interval '5 minutes' then return null; end if;
+    select author into post_author from posts where id = cm.post_id;
+    if post_author is null or post_author = p_sender then return null; end if;
+    recipients := array[post_author];
+    v_title := '💬 ' || who || ' a commenté ta publication';
+    v_body := left(cm.body, 160);
+    v_url := './#/feed'; v_tag := 'comment-' || cm.post_id; v_ref := cm.id::text;
   else
     return null;
   end if;
@@ -944,3 +967,248 @@ grant execute on function public.sync_waterings(date, date[]), public.are_close(
   public.take_drops(), public.group_tree(uuid, date), public.app_open(date), public.grow_stats() to authenticated;
 -- Compteurs d'onboarding : appelés avant la création du compte.
 grant execute on function public.app_ping(text) to anon, authenticated;
+
+-- --- Feed : ce que l'on partage avec tous ses amis (cartes, réactions, commentaires) ---------------
+create table if not exists public.posts (
+  id bigint generated always as identity primary key,
+  author uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  body text not null check (char_length(btrim(body)) between 1 and 1000),
+  payload jsonb check (payload is null or (jsonb_typeof(payload) = 'object' and pg_column_size(payload) < 16384)),
+  reactions jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_author on public.posts (author, id desc);
+create table if not exists public.post_comments (
+  id bigint generated always as identity primary key,
+  post_id bigint not null references public.posts (id) on delete cascade,
+  author uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  body text not null check (char_length(btrim(body)) between 1 and 500),
+  created_at timestamptz not null default now()
+);
+create index if not exists post_comments_post on public.post_comments (post_id, id);
+
+-- Une publication est visible par son auteur et ses amis.
+create or replace function public.can_see_post(p_post bigint, u uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from posts p where p.id = p_post and (p.author = u or are_friends(p.author, u)));
+$$;
+
+alter table public.posts enable row level security;
+alter table public.post_comments enable row level security;
+drop policy if exists "publications : lecture par les amis" on public.posts;
+create policy "publications : lecture par les amis" on public.posts for select to authenticated
+  using (author = auth.uid() or public.are_friends(author, auth.uid()));
+drop policy if exists "publications : publier" on public.posts;
+create policy "publications : publier" on public.posts for insert to authenticated with check (author = auth.uid());
+drop policy if exists "publications : supprimer les siennes" on public.posts;
+create policy "publications : supprimer les siennes" on public.posts for delete to authenticated using (author = auth.uid());
+drop policy if exists "commentaires : lecture" on public.post_comments;
+create policy "commentaires : lecture" on public.post_comments for select to authenticated using (public.can_see_post(post_id, auth.uid()));
+drop policy if exists "commentaires : écrire" on public.post_comments;
+create policy "commentaires : écrire" on public.post_comments for insert to authenticated
+  with check (author = auth.uid() and public.can_see_post(post_id, auth.uid()));
+drop policy if exists "commentaires : supprimer" on public.post_comments;
+create policy "commentaires : supprimer" on public.post_comments for delete to authenticated
+  using (author = auth.uid() or exists (select 1 from public.posts p where p.id = post_id and p.author = auth.uid()));
+revoke all on public.posts, public.post_comments from anon, authenticated;
+grant select, delete on public.posts, public.post_comments to authenticated;
+grant insert (body, payload) on public.posts to authenticated;
+grant insert (post_id, body) on public.post_comments to authenticated;
+
+-- Fil : mes publications et celles de mes amis, les plus récentes d'abord (p_before : pour charger la suite).
+create or replace function public.my_feed(p_before bigint default null, p_limit int default 30) returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(x order by x.id desc), '[]'::json) from (
+    select p.id, p.author, pr.name, pr.avatar_url, p.body, p.payload, p.reactions, p.created_at,
+      (select count(*) from post_comments c where c.post_id = p.id)::int as comments
+    from posts p join profiles pr on pr.id = p.author
+    where (p.author = auth.uid() or are_friends(p.author, auth.uid()))
+      and (p_before is null or p.id < p_before)
+    order by p.id desc
+    limit least(greatest(coalesce(p_limit, 30), 1), 50)
+  ) x;
+$$;
+
+-- Commentaires d'une publication (avec le prénom et la photo de leur auteur).
+create or replace function public.post_comments_of(p_post bigint) returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(json_build_object('id', c.id, 'author', c.author, 'name', pr.name, 'avatar_url', pr.avatar_url,
+    'body', c.body, 'created_at', c.created_at) order by c.id), '[]'::json)
+  from post_comments c join profiles pr on pr.id = c.author
+  where c.post_id = p_post and can_see_post(p_post, auth.uid());
+$$;
+
+-- Réagir à une publication (le même émoji retire la réaction). Renvoie les réactions à jour.
+create or replace function public.react_post(p_id bigint, p_emoji text) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me text := auth.uid()::text;
+  result jsonb;
+begin
+  if p_emoji is not null and (char_length(p_emoji) = 0 or char_length(p_emoji) > 16) then raise exception 'Réaction invalide.'; end if;
+  if not can_see_post(p_id, auth.uid()) then raise exception 'Publication introuvable.'; end if;
+  update posts set reactions = case when p_emoji is null or reactions ->> me = p_emoji then reactions - me else reactions || jsonb_build_object(me, p_emoji) end
+  where id = p_id returning reactions into result;
+  return result::json;
+end $$;
+
+revoke execute on function public.can_see_post(bigint, uuid), public.my_feed(bigint, int), public.post_comments_of(bigint), public.react_post(bigint, text) from public, anon;
+grant execute on function public.can_see_post(bigint, uuid), public.my_feed(bigint, int), public.post_comments_of(bigint), public.react_post(bigint, text) to authenticated;
+
+-- --- Discussions effacées, streak à deux, vitrine du profil --------------------------------------
+
+-- Vitrine : ce que l'utilisateur choisit de montrer à ses amis sur son profil (plante, objectifs, cibles). Vide par défaut.
+alter table public.profiles add column if not exists showcase jsonb
+  check (showcase is null or (jsonb_typeof(showcase) = 'object' and pg_column_size(showcase) < 4096));
+grant update (showcase) on public.profiles to authenticated;
+
+-- Discussion effacée de son côté : les messages plus anciens ne s'affichent plus (l'autre les garde).
+-- peer = l'ami ou le groupe.
+create table if not exists public.chat_clears (
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  peer uuid not null,
+  cleared_at timestamptz not null default now(),
+  primary key (user_id, peer)
+);
+alter table public.chat_clears enable row level security;
+drop policy if exists "effacements : lecture des siens" on public.chat_clears;
+create policy "effacements : lecture des siens" on public.chat_clears for select to authenticated using (user_id = auth.uid());
+revoke all on public.chat_clears from anon, authenticated;
+grant select on public.chat_clears to authenticated;
+
+create or replace function public.clear_chat(p_peer uuid) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Non connecté.'; end if;
+  insert into chat_clears (user_id, peer, cleared_at) values (auth.uid(), p_peer, now())
+    on conflict (user_id, peer) do update set cleared_at = now();
+  -- Plus rien de non lu dans ce qui vient d'être effacé
+  update messages set read_at = now(), updated_at = now() where recipient = auth.uid() and sender = p_peer and read_at is null;
+  update group_members set last_read_at = now() where group_id = p_peer and user_id = auth.uid();
+  return json_build_object('ok', true);
+end $$;
+
+-- Streak à deux : une graine commune avec un ami, qui pousse les jours où vous arrosez tous les deux.
+create table if not exists public.duos (
+  a uuid not null references public.profiles (id) on delete cascade,
+  b uuid not null references public.profiles (id) on delete cascade,
+  created_by uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (a, b),
+  check (a < b)
+);
+alter table public.duos enable row level security;
+drop policy if exists "duos : lecture des siens" on public.duos;
+create policy "duos : lecture des siens" on public.duos for select to authenticated using (auth.uid() in (a, b));
+revoke all on public.duos from anon, authenticated;
+grant select on public.duos to authenticated;
+
+create or replace function public.start_duo(p_other uuid) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  n int;
+begin
+  if me is null or p_other is null or p_other = me or not are_friends(me, p_other) then raise exception 'Ami introuvable.'; end if;
+  insert into duos (a, b, created_by) values (least(me, p_other), greatest(me, p_other), me) on conflict do nothing;
+  get diagnostics n = row_count;
+  return json_build_object('status', case when n = 1 then 'started' else 'already' end);
+end $$;
+
+create or replace function public.stop_duo(p_other uuid) returns json
+language sql security definer set search_path = public as $$
+  delete from duos where a = least(auth.uid(), p_other) and b = greatest(auth.uid(), p_other);
+  select json_build_object('ok', true);
+$$;
+
+-- Jours de la graine à deux : jours, depuis sa création, où les deux ont arrosé ; et qui a arrosé aujourd'hui.
+create or replace function public.duo_info(u uuid, v uuid, p_today date default current_date) returns json
+language sql stable security definer set search_path = public as $$
+  select case when d.a is null then null else json_build_object(
+    'since', d.created_at,
+    'days', (select count(*) from waterings w1 join waterings w2 on w2.day = w1.day and w2.user_id = v
+             where w1.user_id = u and w1.day >= d.created_at::date),
+    'me_today', exists (select 1 from waterings where user_id = u and day = p_today),
+    'them_today', exists (select 1 from waterings where user_id = v and day = p_today)
+  ) end
+  from (select 1) x left join duos d on d.a = least(u, v) and d.b = greatest(u, v);
+$$;
+
+-- Amis et demandes : dernier message et non lus après l'éventuel effacement, streak à deux, vitrine.
+create or replace function public.my_friends() returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(x order by x.sort_at desc nulls last), '[]'::json) from (
+    select
+      p.id, p.name, p.code, p.avatar_url, f.status,
+      case when f.requester = auth.uid() then 'out' else 'in' end as direction,
+      case when f.status = 'accepted' and p.share then p.mood end as mood,
+      case when f.status = 'accepted' and p.share then p.mood_date end as mood_date,
+      case when f.status = 'accepted' and p.share then p.last_workout_at end as last_workout_at,
+      case when f.status = 'accepted' and p.share then p.perfect_date end as perfect_date,
+      case when f.status = 'accepted' and p.share then p.streak end as streak,
+      case when f.status = 'accepted' then p.showcase end as showcase,
+      case when f.status = 'accepted' then duo_info(auth.uid(), p.id) end as duo,
+      (select count(*) from messages m where m.sender = p.id and m.recipient = auth.uid() and m.read_at is null
+         and m.created_at > coalesce(cc.cleared_at, '-infinity'))::int as unread,
+      lm.body as last_body, lm.created_at as last_at, (lm.sender = auth.uid()) as last_mine,
+      coalesce(lm.created_at, f.accepted_at, f.created_at) as sort_at
+    from friendships f
+    join profiles p on p.id = case when f.requester = auth.uid() then f.addressee else f.requester end
+    left join chat_clears cc on cc.user_id = auth.uid() and cc.peer = p.id
+    left join lateral (
+      select m.body, m.created_at, m.sender from messages m
+      where ((m.sender = auth.uid() and m.recipient = p.id) or (m.sender = p.id and m.recipient = auth.uid()))
+        and m.created_at > coalesce(cc.cleared_at, '-infinity')
+      order by m.id desc limit 1
+    ) lm on true
+    where auth.uid() in (f.requester, f.addressee)
+  ) x;
+$$;
+
+-- Messages avec un ami, sans ceux effacés de son côté.
+create or replace function public.conversation(p_other uuid, p_after bigint default 0, p_since timestamptz default null) returns json
+language sql stable security invoker set search_path = public as $$
+  select coalesce(json_agg(m order by m.id), '[]'::json) from (
+    select id, sender, recipient, body, payload, reactions, created_at, read_at, updated_at from messages
+    where ((sender = auth.uid() and recipient = p_other) or (sender = p_other and recipient = auth.uid()))
+      and (id > coalesce(p_after, 0) or (p_since is not null and updated_at > p_since))
+      and created_at > coalesce((select cleared_at from chat_clears where user_id = auth.uid() and peer = p_other), '-infinity')
+    order by id desc limit 200
+  ) m;
+$$;
+
+-- Mes groupes, sans les messages effacés de son côté.
+create or replace function public.my_groups() returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(x order by x.sort_at desc), '[]'::json) from (
+    select g.id, g.name, g.created_by,
+      (select json_agg(json_build_object('id', p.id, 'name', p.name, 'avatar_url', p.avatar_url) order by gm2.joined_at)
+         from group_members gm2 join profiles p on p.id = gm2.user_id where gm2.group_id = g.id) as members,
+      (select count(*) from messages m where m.group_id = g.id and m.sender <> auth.uid() and m.created_at > gm.last_read_at
+         and m.created_at > coalesce(cc.cleared_at, '-infinity'))::int as unread,
+      lm.body as last_body, lm.created_at as last_at, lp.name as last_sender, (lm.sender = auth.uid()) as last_mine,
+      coalesce(lm.created_at, g.created_at) as sort_at
+    from group_members gm
+    join groups g on g.id = gm.group_id
+    left join chat_clears cc on cc.user_id = auth.uid() and cc.peer = g.id
+    left join lateral (select m.body, m.created_at, m.sender from messages m
+      where m.group_id = g.id and m.created_at > coalesce(cc.cleared_at, '-infinity') order by m.id desc limit 1) lm on true
+    left join profiles lp on lp.id = lm.sender
+    where gm.user_id = auth.uid()
+  ) x;
+$$;
+
+create or replace function public.group_conversation(p_group uuid, p_after bigint default 0, p_since timestamptz default null) returns json
+language sql stable security invoker set search_path = public as $$
+  select coalesce(json_agg(m order by m.id), '[]'::json) from (
+    select id, sender, group_id, body, payload, reactions, created_at, updated_at from messages
+    where group_id = p_group and (id > coalesce(p_after, 0) or (p_since is not null and updated_at > p_since))
+      and created_at > coalesce((select cleared_at from chat_clears where user_id = auth.uid() and peer = p_group), '-infinity')
+    order by id desc limit 200
+  ) m;
+$$;
+
+revoke execute on function public.clear_chat(uuid), public.start_duo(uuid), public.stop_duo(uuid), public.duo_info(uuid, uuid, date) from public, anon;
+grant execute on function public.clear_chat(uuid), public.start_duo(uuid), public.stop_duo(uuid) to authenticated;
+-- duo_info n'est appelée que par my_friends (sinon on lirait les arrosages de n'importe qui).
+revoke execute on function public.duo_info(uuid, uuid, date) from authenticated;

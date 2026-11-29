@@ -3,7 +3,7 @@
 import { h, icon } from '../core/dom.js';
 import { toast } from '../core/ui.js';
 import { avatarEl, groupAvatarEl } from './avatar.js';
-import { listFriends, listGroups, sendMessage, sendGroupMessage, isConfigured } from '../core/social.js';
+import { listFriends, listGroups, sendMessage, sendGroupMessage, isConfigured, createPost } from '../core/social.js';
 import { state, doneSessions, getDay, sessionColor } from '../core/store.js';
 import { sheet } from '../core/ui.js';
 import { todayKey, dateKey, relativeDay } from '../core/date.js';
@@ -107,17 +107,19 @@ export function openSendToSheet(item, { title = 'Partager avec…' } = {}) {
     };
     Promise.all([listFriends(), listGroups()]).then(([friends, groups]) => {
       const rows = [
+        // Le feed : visible par tous ses amis, qui peuvent réagir et commenter
+        target('Mon feed', h('span', { class: 'send-feed-ic' }, icon('feed', 20)), 'Visible par tous tes amis', () => createPost(item.body, item.payload)),
         ...groups.map((g) => target(g.name, groupAvatarEl(g.members), `${g.members?.length || 0} membres`, () => sendGroupMessage(g.id, item.body, item.payload))),
         ...friends.filter((f) => f.status === 'accepted').map((f) => target(f.name || 'Ami', avatarEl({ name: f.name, url: f.avatar_url }), '', () => sendMessage(f.id, item.body, item.payload))),
       ];
-      list.replaceChildren(...(rows.length ? rows : [h('div', { class: 'empty faint' }, 'Pas encore d’amis : ajoute-les depuis l’écran Amis.')]));
+      list.replaceChildren(...rows);
     }).catch((e) => list.replaceChildren(h('div', { class: 'empty faint' }, e.message || 'Serveur injoignable.')));
     return [renderCard(item.payload), list];
   }, { title });
 }
 
 /** Ouvre la feuille ; onPick({ payload, body }) quand l'utilisateur choisit une carte. */
-export function openShareSheet(onPick) {
+export function openShareSheet(onPick, { intro = 'Choisis ce que tu veux partager : ton ami le reçoit sous forme de carte.', title = 'Partager' } = {}) {
   sheet((close) => {
     const pick = (c) => {
       close();
@@ -153,12 +155,12 @@ export function openShareSheet(onPick) {
     const items = [
       ...section('Ma plante', [plantCard(myGrowth())]),
       ...section('Aujourd’hui', today),
-      ...section('Mes objectifs', goals),
+      ...section('Mes cibles', goals),
       ...section('Mes records', records),
       ...section('Ma dernière séance', last ? [sessionCard(last, state.exercises, bw, sessionColor(last) || '', state.sessions)] : []),
       ...section('Mes graphiques', charts),
       ...section('Mes séances et mon programme', tpls),
     ];
-    return [h('p', { class: 'sheet-text' }, 'Choisis ce que tu veux partager : ton ami le reçoit sous forme de carte.'), ...items];
-  }, { title: 'Partager' });
+    return [h('p', { class: 'sheet-text' }, intro), ...items];
+  }, { title });
 }

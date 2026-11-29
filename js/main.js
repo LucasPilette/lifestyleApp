@@ -20,6 +20,7 @@ import profileView from './views/profile.js';
 import { friendsView, chatView, groupChatView } from './views/friends.js';
 import widgetEditView from './views/widget-edit.js';
 import coachView from './views/coach.js';
+import feedView from './views/feed.js';
 import { applyTheme } from './core/theme.js';
 import { schedulePushStatus, trackOpen } from './core/social.js';
 import { startCloudSync } from './core/cloud.js';
@@ -46,6 +47,7 @@ route(/^\/friends\/([0-9a-f-]{36})$/, chatView);
 route(/^\/groups\/([0-9a-f-]{36})$/, groupChatView);
 route(/^\/widgets\/(new|cw_\w+)$/, widgetEditView);
 route(/^\/coach$/, coachView);
+route(/^\/feed$/, feedView);
 // Notification du dimanche : l'accueil, puis le bilan de la semaine.
 route(/^\/recap$/, (root) => {
   history.replaceState(null, '', '#/');

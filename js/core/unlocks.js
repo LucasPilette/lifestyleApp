@@ -3,8 +3,8 @@
 // une fonction débloquée ne se reverrouille jamais. Pur : testable sous Node.
 
 export const UNLOCKS = [
-  { id: 'charts', at: 3, emoji: '📈', name: 'Les courbes', hint: 'Touche l’icône de courbe d’un widget.', text: 'Touche l’icône de courbe d’un widget pour voir ton évolution jour après jour.' },
-  { id: 'goals', at: 5, emoji: '🏆', name: 'Les objectifs', hint: 'En bas à droite de l’accueil.', text: 'Fixe-toi des objectifs à long terme sur tes widgets et suis ta progression (en bas à droite de l’accueil).' },
+  { id: 'charts', at: 3, emoji: '📈', name: 'Les courbes', hint: 'Touche l’icône de courbe d’un objectif.', text: 'Touche l’icône de courbe d’un objectif pour voir ton évolution jour après jour.' },
+  { id: 'goals', at: 5, emoji: '🏆', name: 'Les cibles', hint: 'Menu ☰ → Progression.', text: 'Fixe-toi des cibles à long terme (poids visé, moyenne de sommeil, charges…) et suis ta progression (menu ☰ → Progression).' },
   { id: 'groups', at: 7, emoji: '👥', name: 'Les groupes', hint: 'Bouton « Groupe » dans Amis.', text: 'Crée un groupe avec tes amis : une discussion à plusieurs et un arbre commun, qui ne pousse que les jours où tout le monde arrose.' },
 ];
 

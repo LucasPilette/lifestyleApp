@@ -9,11 +9,20 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
 
 ## Fonctionnalités
 
-- **Onboarding** (première ouverture) : prénom + thème (Spring, Summer, Fall, Winter, en clair, sombre ou auto),
-  objectifs de vie (sport, diète, sommeil, bien-être, activité, routines), widgets de l'accueil proposés en
-  fonction, objectifs chiffrés facultatifs, ce qui arrose la graine, notifications. Tout se modifie dans le **Profil**.
-  Pour un nouveau compte, une intro racontée la précède : écran noir, « Bonjour. », le prénom, puis l'histoire
-  de la planète endormie et de la dernière graine.
+- **Onboarding** (première ouverture), court : intro racontée (écran noir, « Bonjour. », le prénom, la planète
+  endormie et la dernière graine), puis photo et prénom, thème, **un centre d'intérêt** (sport, alimentation, sommeil,
+  bien-être, activité, santé, routines), les **objectifs du jour** proposés en fonction (à garder ou retirer), amis et
+  notifications (avec un exemple de notification), et l'**e-mail** qui crée le compte (code reçu par e-mail, « Plus tard »
+  possible). Tout se modifie ensuite dans le **Profil**.
+- **Objectifs du jour** (appelés *widgets* dans le code) : sommeil, humeur, poids, nutrition, pas, entraînement, routines,
+  et des modèles prêts à l'emploi : **Traitement** 💊 (une liste, un élément par médicament ou par prise), Eau, Méditation,
+  Lecture. « Modifier » sous les objectifs : retirer, réordonner, choisir ce qui arrose la graine 💧 ; « Ajouter » :
+  un objectif tout prêt ou le sien (liste à cocher, oui / non, émoji, chiffre, texte).
+- **Arrosage** : quand la journée est réussie, la graine attend son eau ; on l'arrose soi-même (arrosoir, gouttes, +1 jour).
+  La croissance est comptée de toute façon. Au premier arrosage : partager sa plante ou inviter des amis.
+- **Tutoriel** : 3 fenêtres (la graine, les objectifs, les modifier) ; chaque onglet s'explique à sa première ouverture.
+- **Feed** (barre du bas) : ce que ses amis partagent (cartes ou messages), réactions et commentaires ; on y publie avec
+  « + » ou en choisissant « Mon feed » au partage d'une carte.
 - **La graine** (`js/core/growth.js`) : une journée où tout ce qui l'arrose est fait = un jour arrosé 💧.
   Graine → pousse (7 jours de croissance) → arbuste (1 mois) → arbre (3 mois) → chêne (6 mois) → arbre-monde (1 an).
   Chaque semaine parfaite (7 jours arrosés) donne un **engrais** 🌾 (3 en réserve au plus) : un jour oublié, ou une
@@ -26,8 +35,13 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
 - **Bilan de la semaine** (`js/core/recap.js`) : jours arrosés (pastilles L→D), croissance de la plante, séances, records,
   moyennes (sommeil, pas, humeur, poids), engrais utilisés ; partageable en carte. S'ouvre le dimanche soir (notification
   à 19 h) ou au retour lundi / mardi, et depuis la fiche de la plante.
-- **Déblocage progressif** (nouveaux comptes, `js/core/unlocks.js`) : les courbes après 3 jours arrosés, les objectifs
-  après 5, les groupes après 7 ; « Tout débloquer maintenant » dans la feuille d'un cadenas. Les installations existantes ont tout.
+- **Déblocage progressif** (nouveaux comptes, `js/core/unlocks.js`) : les courbes après 3 jours arrosés, la progression
+  (cibles) après 5, les groupes après 7 ; « Tout débloquer maintenant » dans la feuille d'un cadenas. Les installations existantes ont tout.
+- **Discussions** : glisser une discussion vers la gauche pour la supprimer (de son côté seulement, après confirmation).
+- **Streak à deux** 🌱 : une graine commune avec un ami (à planter depuis son profil), qui pousse chaque jour où les deux
+  arrosent ; ses jours s'affichent à côté du nom de l'ami. **Profil d'un ami** (toucher son nom dans la discussion) :
+  la streak à deux et ce qu'il a choisi de montrer (sa plante, des objectifs, des cibles), rien par défaut
+  (Profil → Ce que voient mes amis).
 - **Gouttes** 💧 : un geste pour encourager un ami (ou un membre de groupe) à arroser sa plante, une par personne et par jour
   (notification « Camille t'envoie une goutte »).
 - **Arbre de groupe** : il ne pousse que les jours où tous les membres ont arrosé leur plante (statut dans l'en-tête du
@@ -45,9 +59,11 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
 - **Routines** : habitudes personnelles à cocher chaque jour (peuvent arroser la graine).
 - **Widgets personnalisés** (bouton « + » de l'accueil) : liste à cocher, oui / non, émoji, chiffre (unité, objectif) ou texte,
   avec icône et couleur ; peuvent arroser la graine et servir d'objectifs (moyenne, dernière valeur, régularité).
-- **Objectifs** : ceux des widgets par défaut (sommeil visé, pas, séances par semaine, poids, widgets chiffrés), qui suivent
-  leurs changements tant qu'ils n'ont pas été réglés à la main ; d'autres s'ajoutent avec « + » (moyenne, régularité, 1RM).
-- **Barre du bas** : Amis, S'entraîner (si l'entraînement est suivi), Objectifs. **Tutoriel** guidé à la première ouverture.
+- **Progression** (menu ☰, anciennement « Objectifs ») : les cibles à long terme, tirées des objectifs du jour (sommeil visé,
+  pas, séances par semaine, poids, objectifs chiffrés) tant qu'elles n'ont pas été réglées à la main ; d'autres
+  s'ajoutent avec « + » (moyenne, régularité, 1RM).
+- **Barre du bas** : Amis, S'entraîner (si l'entraînement est suivi), Feed. L'historique des séances n'apparaît dans le menu
+  qu'avec l'objectif Entraînement.
 - **Coach IA** : programme de musculation créé par Claude d'après un questionnaire (séances, objectif, durée, niveau, matériel).
 - **Rappel du soir** (notification) quand la graine n'est pas encore arrosée : « Ta pousse a soif 💧 ».
 - **Accueil** épuré (verre dépoli, tient sur un écran) : date centrée, « Bonjour Lucas » et un message selon

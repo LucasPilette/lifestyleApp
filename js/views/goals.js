@@ -13,6 +13,7 @@ import { editGoal, goalList } from '../components/goal-editor.js';
 import { pickExercise } from '../components/exercise-picker.js';
 import { goalRing } from '../components/ring.js';
 import { successSound } from '../core/feedback.js';
+import { helpOnce } from '../components/tour.js';
 
 /** Évalue les objectifs de la liste et mémorise la date de première réussite. */
 export function evaluateAll() {
@@ -36,7 +37,7 @@ export default function goalsView(root) {
     const { results, newly } = evaluateAll();
     if (newly.length) {
       successSound();
-      toast(`🏆 Objectif atteint : ${newly.map((r) => r.def.label).join(', ')} !`, { duration: 4500 });
+      toast(`🏆 Cible atteinte : ${newly.map((r) => r.def.label).join(', ')} !`, { duration: 4500 });
     }
     grid.replaceChildren(...results.map(widget), addWidget());
   }
@@ -64,9 +65,9 @@ export default function goalsView(root) {
   }
 
   function addWidget() {
-    return h('button', { class: 'gw2 add', 'aria-label': 'Créer un objectif', onClick: addGoal },
+    return h('button', { class: 'gw2 add', 'aria-label': 'Créer une cible', onClick: addGoal },
       h('div', { class: 'gw-ring' }, h('span', { class: 'gw-plus' }, icon('plus', 30))),
-      h('span', { class: 'gw-label' }, 'Nouvel objectif'),
+      h('span', { class: 'gw-label' }, 'Nouvelle cible'),
       h('span', { class: 'gw-status' }, 'Choisir parmi les suivis'));
   }
 
@@ -90,7 +91,7 @@ export default function goalsView(root) {
           await create(g.key);
         } }, h('span', { class: 'goal-dot' }), h('span', null, def.label), h('span', { class: 'muted' }, def.kind === 'avg' || def.kind === 'cavg' ? 'moy. 30 j' : def.kind === 'rate' ? 'jours / 30' : def.kind === 'clast' ? 'dernière valeur' : '')));
       }
-      if (!options.length && !widgets.includes('training')) items.push(h('p', { class: 'sheet-text' }, 'Ajoute des widgets à ton accueil (profil ou bouton « + ») pour pouvoir leur fixer des objectifs.'));
+      if (!options.length && !widgets.includes('training')) items.push(h('p', { class: 'sheet-text' }, 'Ajoute des objectifs à ton accueil (bouton « Ajouter ») pour pouvoir leur fixer des cibles.'));
       if (widgets.includes('training')) items.push(h('div', { class: 'picker-group' }, 'Force'));
       if (widgets.includes('training')) items.push(h('button', { class: 'picker-item', style: { '--c': 'var(--accent)' }, onClick: async () => {
         close();
@@ -98,7 +99,7 @@ export default function goalsView(root) {
         if (exId) await create(exId === 'bench' ? 'bench' : `lift:${exId}`);
       } }, h('span', { class: 'goal-dot' }), h('span', null, '1RM réel sur un exercice…'), icon('chevron', 16, 'faint')));
       return items;
-    }, { title: 'Nouvel objectif' });
+    }, { title: 'Nouvelle cible' });
   }
 
   async function create(key) {
@@ -141,10 +142,11 @@ export default function goalsView(root) {
   root.append(
     h('div', { class: 'page-bg goals-bg', 'aria-hidden': 'true' }),
     h('div', { class: 'view' },
-      pageHeader({ title: 'Objectifs', onBack: () => back('/') }),
+      pageHeader({ title: 'Progression', onBack: () => back('/') }),
       h('div', { class: 'page' },
         h('p', { class: 'muted', style: { fontSize: '13.5px', margin: '0 4px' } }, goalList().length
-          ? 'Calculés à partir de tes données. Touche un objectif pour le détail.'
-          : 'Donne un objectif à un widget (sommeil visé, pas par jour, verres d’eau…) et il apparaîtra ici. Ou crée-en un avec « + ».'),
+          ? 'Tes cibles à long terme, calculées à partir de tes données. Touche-en une pour le détail.'
+          : 'Fixe une cible à un objectif du jour (sommeil visé, pas par jour, verres d’eau…) et elle apparaîtra ici. Ou crée-en une avec « + ».'),
         grid)));
+  helpOnce('goals', { title: 'Ta progression', iconName: 'trophy', text: ['Ici, tes cibles à long terme : un poids visé, une moyenne de sommeil, une régularité, une charge au développé couché…', 'Elles se calculent toutes seules à partir de ce que tu notes. Touche une cible pour la modifier, « + » pour en ajouter une.'] });
 }

@@ -7,6 +7,7 @@ import { fmtDuration, fmtVolume, fmtKg } from '../core/format.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, segmented, sheet, toast } from '../core/ui.js';
 import { dateKey, formatMonthLong, relativeDay, formatTime, agoLabel, todayKey, addDays } from '../core/date.js';
+import { helpOnce } from '../components/tour.js';
 
 export default function historyView(root) {
   let tab = sessionStorage.getItem('historyTab') || 'sessions';
@@ -104,4 +105,5 @@ export default function historyView(root) {
     h('button', { class: 'btn dashed block', onClick: addPast }, icon('plus', 18), 'Ajouter une séance passée'));
   render();
   root.append(h('div', { class: 'view' }, pageHeader({ title: 'Historique', onBack: () => back('/') }), page));
+  helpOnce('history', { title: 'Ton historique', iconName: 'history', text: ['Toutes tes séances, la plus récente en haut. Touche-en une pour la revoir ou la corriger.', 'L’onglet des exercices montre ta progression : 1RM estimé, charge la plus lourde, records.'] });
 }

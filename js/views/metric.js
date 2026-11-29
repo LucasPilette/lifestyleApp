@@ -11,6 +11,7 @@ import { back, navigate } from '../core/router.js';
 import { pageHeader, segmented, actionSheet, toast } from '../core/ui.js';
 import { fmtDelta, fmtNum } from '../core/format.js';
 import { QUALITY_LABELS } from './home.js';
+import { helpOnce } from '../components/tour.js';
 
 const PAGES = {
   sommeil: { title: 'Sommeil', fields: ['sleepMin', 'sleepQ'] },
@@ -134,6 +135,7 @@ export default function metricView(root, pageId) {
   );
 
   root.append(h('div', { class: 'view' }, pageHeader({ title: def.title, onBack: () => back('/') }), body));
+  helpOnce('metric', { title: 'Tes courbes', iconName: 'chart', text: ['Ton évolution sur 7 jours, 30 jours ou plus, avec ta moyenne et ta cible en pointillés.', 'Touche la courbe pour lire une valeur. Le bouton partager envoie le graphique à tes amis ou dans ton feed.'] });
   renderSections();
   return () => charts.forEach((c) => c.destroy());
 }

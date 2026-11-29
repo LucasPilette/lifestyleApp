@@ -253,10 +253,17 @@ export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock } = {
       : h('p', { class: 'sheet-text' }, 'Ton arbre-monde a fait renaître la vie sur ta planète. Continue de l’arroser 🌍');
     const today = h('div', { class: `plant-today ${g.todayDone ? 'done' : ''}` }, icon('drop', 18),
       h('span', null, g.todayDone ? 'Arrosée aujourd’hui, bravo.' : todo ? `Pas encore arrosée aujourd’hui : note ${todo}.` : 'Pas encore arrosée aujourd’hui.'));
+    const fertInfo = h('p', { class: 'plant-fert-more', hidden: true }, `Chaque semaine parfaite (${FERTILIZER_EVERY} jours arrosés) t’en donne un, ${FERTILIZER_MAX} au plus. Un jour oublié ? Un engrais le rattrape tout seul. Sans engrais, ta plante redescend d’un stade.`);
     const fert = h('div', { class: 'plant-fert' },
-      h('div', { class: 'plant-fert-head' }, h('b', null, `Engrais : ${g.fertilizer}`), fertilizerSlots(g.fertilizer)),
-      h('p', null, `Chaque semaine parfaite (${FERTILIZER_EVERY} jours arrosés) t’en donne un, ${FERTILIZER_MAX} au plus. Un jour oublié ? Un engrais le rattrape tout seul. Sans engrais, ta plante redescend d’un stade.`),
-      g.nextFertilizer ? h('p', { class: 'faint' }, `Prochain engrais dans ${daysLabel(g.nextFertilizer)} arrosé${g.nextFertilizer > 1 ? 's' : ''}.`) : h('p', { class: 'faint' }, 'Réserve pleine.'));
+      h('div', { class: 'plant-fert-head' },
+        h('b', null, `Engrais : ${g.fertilizer}`),
+        h('button', { class: 'info-btn', 'aria-label': 'À quoi sert l’engrais ?', 'aria-expanded': 'false', onClick: (e) => {
+          fertInfo.hidden = !fertInfo.hidden;
+          e.currentTarget.setAttribute('aria-expanded', String(!fertInfo.hidden));
+        } }, icon('info', 17)),
+        fertilizerSlots(g.fertilizer)),
+      h('p', { class: 'faint' }, g.nextFertilizer ? `Prochain dans ${daysLabel(g.nextFertilizer)} arrosé${g.nextFertilizer > 1 ? 's' : ''}.` : 'Réserve pleine.'),
+      fertInfo);
     const comeback = g.comebackIn != null
       ? h('div', { class: 'plant-today comeback' }, icon('fertilizer', 18),
         h('span', null, `Retour en force : encore ${daysLabel(g.comebackIn)} arrosé${g.comebackIn > 1 ? 's' : ''} d’affilée et un engrais t’est offert.`))
@@ -283,7 +290,6 @@ export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock } = {
     return [
       hero, nextBlock, today, comeback, unlockLine, actions, fert, planet,
       h('div', { class: 'section-title' }, 'Les étapes'), ladder,
-      rules ? h('p', { class: 'sheet-text plant-rules' }, rules) : null,
       g.best > g.streak ? h('p', { class: 'faint plant-best' }, `Ton record : ${g.bestStage.name.toLowerCase()}, ${daysLabel(g.best)} de croissance.`) : null,
     ];
   }, { title: `Ta plante`, cls: 'plant-sheet' });

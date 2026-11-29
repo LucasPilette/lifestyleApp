@@ -123,7 +123,7 @@ export default function settingsView(root) {
     const ctx = { days: state.days, sessions: doneSessions(), exercises: state.exercises, today: todayKey(), custom: state.settings.customWidgets || [] };
     const list = goalList().map((id) => evaluateGoal(id, state.settings.objectives?.[id], ctx)).filter((r) => r.def.kind !== 'unknown');
     const met = list.filter((r) => r.status === 'met').length;
-    return list.length ? `${list.length} objectif${list.length > 1 ? 's' : ''}${met ? ` · ${met} atteint${met > 1 ? 's' : ''}` : ''}` : 'Aucun pour l’instant';
+    return list.length ? `${list.length} cible${list.length > 1 ? 's' : ''}${met ? ` · ${met} atteinte${met > 1 ? 's' : ''}` : ''}` : 'Aucune pour l’instant';
   };
   const dailySub = () => [
     has('sleep') && fmtSleep(state.settings.goals.sleepMin || 480),
@@ -170,11 +170,11 @@ export default function settingsView(root) {
     }),
     h('button', { class: 'fold-head link', onClick: () => navigate('/profile') },
       h('span', { class: 'card-icon', style: { '--c': 'var(--accent)' } }, icon('user', 18)),
-      h('span', { class: 'fold-txt' }, h('b', null, 'Profil, thème et accueil'), h('span', { class: 'fold-sub' }, 'Prénom, code ami, widgets, arrosage, routines')),
+      h('span', { class: 'fold-txt' }, h('b', null, 'Profil, thème et accueil'), h('span', { class: 'fold-sub' }, 'Prénom, code ami, objectifs, arrosage, routines')),
       icon('chevron', 18, 'fold-caret')),
     fold({
-      id: 'goals', icon: 'trophy', color: '#f5b544', title: 'Mes objectifs', sub: goalsSub(),
-      body: () => [goalsList, h('button', { class: 'btn ghost block', onClick: () => navigate('/goals') }, icon('trophy', 18), 'Ouvrir l’onglet Objectifs (ajouter, détails)')],
+      id: 'goals', icon: 'trophy', color: '#f5b544', title: 'Mes cibles (progression)', sub: goalsSub(),
+      body: () => [goalsList, h('button', { class: 'btn ghost block', onClick: () => navigate('/goals') }, icon('trophy', 18), 'Ouvrir la Progression (ajouter, détails)')],
     }),
     dailyFold,
     fold({

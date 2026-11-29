@@ -4,6 +4,9 @@
   illustrations dans `js/components/plant.js`) ; dans le code et les données, les noms `flame` (critères, colonne
   `profiles.flame`) sont conservés pour la compatibilité, seuls les textes ont changé.
 
+- Vocabulaire de l'interface : les rubriques de l'accueil (`widgets` dans le code et les données) s'appellent
+  « objectifs » ; les objectifs à long terme (`objectives`, `goalList`, vue `goals.js`) s'appellent « cibles », dans
+  l'onglet « Progression ». Ne jamais écrire « widget » dans un texte affiché.
 - Rétention (voir README) : bilan de la semaine (`js/core/recap.js`, pur), déblocage progressif (`js/core/unlocks.js`,
   `meta.progressive` / `meta.unlocked`, seulement les comptes créés depuis), planète (`planetScene` dans `plant.js`),
   gouttes et arbre de groupe (`social.js`, tables `drops` / `waterings`), sauvegarde en ligne (`js/core/cloud.js`,

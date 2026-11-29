@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
   customWidgets: [], // widgets créés par l'utilisateur (voir core/prefs.js)
   notifications: { enabled: false, reminderHour: 21 }, // accepte d'en recevoir ; rappel du soir (null = aucun)
   shareActivity: false, // partager humeur du jour et dernière séance avec ses amis
+  showcase: { plant: false, widgets: [], goals: [] }, // ce que les amis voient sur son profil (rien par défaut)
   analytics: true, // statistiques anonymes d'utilisation (jours d'ouverture, onboarding), sans rien de ce qui est noté
   friendCode: null, // code ami (6 chiffres), attribué par le serveur
   avatar: null, // photo de profil (JPEG carré 256 px, en données) ; avatarVersion change à chaque photo

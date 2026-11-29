@@ -1,0 +1,208 @@
+// Feed : ce que tes amis et toi avez partagé (plante, bilan, séance, record, graphique, ou un simple message),
+// avec réactions et commentaires. On y publie depuis le bouton « Publier » ou depuis « Partager avec… » → Mon feed.
+
+import { h, icon } from '../core/dom.js';
+import { state } from '../core/store.js';
+import { back } from '../core/router.js';
+import { pageHeader, toast, sheet, actionSheet, confirmSheet } from '../core/ui.js';
+import { dateKey, todayKey, formatShort, formatTime } from '../core/date.js';
+import { renderCard, openShareSheet } from '../components/share-sheet.js';
+import { cardFallback, cleanCard } from '../core/share.js';
+import { avatarEl } from '../components/avatar.js';
+import { helpOnce } from '../components/tour.js';
+import { haptic } from '../core/feedback.js';
+import * as social from '../core/social.js';
+
+const REACTIONS = ['❤️', '🔥', '💪', '👏', '😂'];
+
+/** « à l'instant », « il y a 12 min », « 14:32 », « 3 déc. ». */
+function when(iso) {
+  const d = new Date(iso);
+  const min = Math.round((Date.now() - d.getTime()) / 60000);
+  if (min < 1) return 'à l’instant';
+  if (min < 60) return `il y a ${min} min`;
+  return dateKey(d) === todayKey() ? formatTime(d.getTime()) : formatShort(dateKey(d));
+}
+
+function errorBox(e, retry) {
+  const msg = e?.code === 'not_configured' ? 'Le serveur n’est pas encore configuré.'
+    : e?.code === 'offline' ? 'Pas de connexion internet.' : e?.message || 'Serveur injoignable.';
+  return h('div', { class: 'empty' }, icon('feed'), h('p', null, msg), retry ? h('button', { class: 'btn small', onClick: retry }, icon('refresh', 16), 'Réessayer') : null);
+}
+
+/** Feuille de publication : un message, une carte (plante, bilan, séance…), ou les deux. */
+export function openComposer({ onPosted } = {}) {
+  let card = null;
+  sheet((close) => {
+    const text = h('textarea', { class: 'text-input feed-compose', rows: 3, maxlength: 1000, placeholder: 'Quoi de neuf ? (facultatif avec une carte)', 'aria-label': 'Message' });
+    const cardBox = h('div', { class: 'feed-compose-card' });
+    const renderCardBox = () => cardBox.replaceChildren(card
+      ? h('div', { class: 'feed-picked' }, renderCard(card.payload, { mini: true }), h('button', { class: 'icon-btn', 'aria-label': 'Retirer la carte', onClick: () => { card = null; renderCardBox(); } }, icon('x', 18)))
+      : h('button', { class: 'btn ghost block', onClick: () => openShareSheet((c) => { card = c; renderCardBox(); }, { title: 'Joindre une carte', intro: 'Ta plante, ton bilan, une séance, un record… Tes amis la verront dans leur feed.' }) }, icon('plus', 18), 'Joindre une carte'));
+    renderCardBox();
+    const publish = h('button', { class: 'btn primary block', onClick: async () => {
+      const msg = text.value.trim();
+      if (!msg && !card) return toast('Écris un message ou joins une carte');
+      publish.disabled = true;
+      try {
+        await social.createPost(msg || card.body, card?.payload || null);
+        haptic();
+        close();
+        toast('Publié dans ton feed ✓');
+        onPosted?.();
+      } catch (e) {
+        publish.disabled = false;
+        toast(e.message || 'Publication impossible', { duration: 3500 });
+      }
+    } }, icon('send', 18), 'Publier');
+    setTimeout(() => text.focus(), 300);
+    return [text, cardBox, publish, h('p', { class: 'faint feed-note' }, 'Visible par tous tes amis.')];
+  }, { title: 'Publier' });
+}
+
+/** Commentaires d'une publication (lecture + écriture). onCount(n) : nombre à jour. */
+function openComments(post, { onCount } = {}) {
+  sheet(() => {
+    const list = h('div', { class: 'feed-comments' }, h('div', { class: 'empty faint' }, 'Chargement…'));
+    const me = social.myId();
+    let comments = [];
+    const render = () => list.replaceChildren(...(comments.length
+      ? comments.map((c) => h('div', { class: 'feed-comment' },
+        avatarEl({ name: c.name, url: c.avatar_url }),
+        h('div', { class: 'feed-comment-main' },
+          h('div', { class: 'feed-comment-head' }, h('b', null, c.author === me ? 'Toi' : c.name || 'Ami'), h('span', { class: 'faint' }, when(c.created_at))),
+          h('div', { class: 'feed-comment-body' }, c.body)),
+        c.author === me || post.author === me
+          ? h('button', { class: 'icon-btn', 'aria-label': 'Supprimer le commentaire', onClick: async () => {
+            if (!(await confirmSheet({ title: 'Supprimer ce commentaire ?', confirmLabel: 'Supprimer', danger: true }))) return;
+            try {
+              await social.deleteComment(c.id);
+              comments = comments.filter((x) => x.id !== c.id);
+              render();
+              onCount?.(comments.length);
+            } catch (e) {
+              toast(e.message);
+            }
+          } }, icon('trash', 16))
+          : ''))
+      : [h('div', { class: 'empty faint' }, 'Pas encore de commentaire. Sois le premier 💬')]));
+    const load = () => social.postComments(post.id).then((l) => { comments = l; render(); onCount?.(l.length); })
+      .catch((e) => list.replaceChildren(errorBox(e, load)));
+    load();
+    const input = h('input', { class: 'text-input', type: 'text', maxlength: 500, placeholder: 'Ton commentaire', 'aria-label': 'Commentaire', enterkeyhint: 'send' });
+    const send = h('button', { class: 'chat-send', 'aria-label': 'Envoyer', onClick: async () => {
+      const body = input.value.trim();
+      if (!body || send.disabled) return;
+      send.disabled = true;
+      try {
+        await social.commentPost(post.id, body);
+        input.value = '';
+        haptic();
+        await load();
+      } catch (e) {
+        toast(e.message || 'Commentaire non envoyé');
+      } finally {
+        send.disabled = false;
+      }
+    } }, icon('send', 20));
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && send.click());
+    return [list, h('div', { class: 'feed-comment-bar' }, input, send)];
+  }, { title: 'Commentaires', cls: 'feed-comments-sheet' });
+}
+
+export default function feedView(root) {
+  const content = h('div', { class: 'feed-list' }, h('div', { class: 'empty faint' }, 'Chargement…'));
+  let posts = [];
+  let me = null;
+
+  function reactionBar(p) {
+    const counts = new Map();
+    for (const e of Object.values(p.reactions || {})) counts.set(e, (counts.get(e) || 0) + 1);
+    const mine = p.reactions?.[me] || null;
+    const comments = h('button', { class: 'feed-action', onClick: () => openComments(p, { onCount: (n) => { p.comments = n; label.textContent = n ? String(n) : ''; } }) },
+      icon('message', 17));
+    const label = h('span', null, p.comments ? String(p.comments) : '');
+    comments.append(label);
+    return h('div', { class: 'feed-actions' },
+      ...REACTIONS.map((e) => h('button', {
+        class: `feed-react ${mine === e ? 'mine' : ''}`, 'aria-label': `Réagir ${e}`,
+        onClick: async () => {
+          const prev = p.reactions || {};
+          const next = { ...prev };
+          if (next[me] === e) delete next[me];
+          else next[me] = e;
+          p.reactions = next;
+          haptic();
+          render();
+          try {
+            p.reactions = (await social.reactPost(p.id, e)) || next;
+          } catch (err) {
+            p.reactions = prev;
+            toast(err.message || 'Réaction impossible');
+          }
+          render();
+        },
+      }, e, counts.get(e) ? h('span', null, counts.get(e)) : null)),
+      comments);
+  }
+
+  function postEl(p) {
+    const mine = p.author === me;
+    const card = p.payload ? cleanCard(p.payload) : null;
+    const caption = card && p.body === cardFallback(card) ? '' : p.body;
+    return h('article', { class: 'card feed-post' },
+      h('div', { class: 'feed-head' },
+        avatarEl({ name: p.name, url: p.avatar_url }),
+        h('div', { class: 'feed-who' }, h('b', null, mine ? 'Toi' : p.name || 'Ami'), h('span', null, when(p.created_at))),
+        mine ? h('button', { class: 'icon-btn', 'aria-label': 'Options', onClick: async () => {
+          const c = await actionSheet('Ma publication', [{ id: 'delete', label: 'Supprimer', icon: 'trash', danger: true }]);
+          if (c !== 'delete') return;
+          try {
+            await social.deletePost(p.id);
+            posts = posts.filter((x) => x.id !== p.id);
+            render();
+          } catch (e) {
+            toast(e.message);
+          }
+        } }, icon('more', 18)) : ''),
+      caption ? h('p', { class: 'feed-text' }, caption) : '',
+      p.payload ? renderCard(p.payload, { from: mine ? '' : p.name }) : '',
+      reactionBar(p));
+  }
+
+  function render() {
+    if (!posts.length) {
+      content.replaceChildren(h('div', { class: 'empty feed-empty' }, icon('feed'),
+        h('p', null, 'Rien pour l’instant. Partage ta plante, ton bilan de la semaine ou une séance : tes amis les verront ici, et toi les leurs.'),
+        h('button', { class: 'btn primary', onClick: () => openComposer({ onPosted: load }) }, icon('plus', 18), 'Publier')));
+      return;
+    }
+    content.replaceChildren(...posts.map(postEl));
+  }
+
+  async function load() {
+    if (!social.isConfigured()) {
+      content.replaceChildren(errorBox({ code: 'not_configured' }));
+      return;
+    }
+    try {
+      posts = await social.listFeed();
+      me = social.myId();
+      render();
+    } catch (e) {
+      content.replaceChildren(errorBox(e, load));
+    }
+  }
+
+  const onVis = () => document.visibilityState === 'visible' && load();
+  document.addEventListener('visibilitychange', onVis);
+  load();
+
+  root.append(h('div', { class: 'view' },
+    pageHeader({ title: 'Feed', onBack: () => back('/'), actions: [h('button', { class: 'icon-btn', 'aria-label': 'Publier', onClick: () => openComposer({ onPosted: load }) }, icon('plus', 22))] }),
+    h('div', { class: 'page feed-page' }, content)));
+  if (state.settings.friendCode) {
+    helpOnce('feed', { title: 'Le feed', iconName: 'feed', text: ['Ici, ce que tes amis partagent : leur plante, leur bilan de la semaine, une séance, un record…', 'Réagis avec un émoji ou commente. Pour publier : le bouton +, ou « Mon feed » quand tu partages une carte.'] });
+  }
+  return () => document.removeEventListener('visibilitychange', onVis);
+}

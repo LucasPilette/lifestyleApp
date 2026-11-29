@@ -5,11 +5,11 @@ import { h, icon } from '../core/dom.js';
 import { state } from '../core/store.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, toast, confirmSheet, actionSheet, sheet, promptSheet } from '../core/ui.js';
-import { MOODS } from '../core/metrics.js';
-import { stageOf, daysLabel } from '../core/growth.js';
+import { stageOf, daysLabel, STAGES } from '../core/growth.js';
+import { swipeReveal } from '../components/swipe.js';
 import { plantArt } from '../components/plant.js';
 import { isUnlocked, openLocked, lockBadge } from '../components/unlock.js';
-import { dateKey, todayKey, agoLabel, formatShort, formatTime } from '../core/date.js';
+import { dateKey, todayKey, formatShort, formatTime } from '../core/date.js';
 import { parseFriendCode, formatFriendCode } from '../core/prefs.js';
 import { haptic } from '../core/feedback.js';
 import { helpOnce } from '../components/tour.js';
@@ -35,15 +35,117 @@ function errorBox(e, retry) {
   return h('div', { class: 'empty' }, icon('users'), h('p', null, msg), retry ? h('button', { class: 'btn small', onClick: retry }, icon('refresh', 16), 'Réessayer') : null);
 }
 
-/** Statut partagé d'un ami (plante arrosée du jour, humeur, dernière séance). */
+/** Statut d'un ami à côté de son nom : la streak à deux, s'il y en a une. */
 function friendStatus(f, { long = false } = {}) {
-  if (!f) return '';
-  const today = todayKey();
-  const parts = [];
-  if (f.perfect_date === today && f.streak) parts.push(long ? `${stageOf(f.streak).emoji} ${stageOf(f.streak).name} · ${f.streak} jour${f.streak > 1 ? 's' : ''}` : `${stageOf(f.streak).emoji} ${f.streak}`);
-  if (f.mood != null && f.mood_date === today) parts.push(`${MOODS[f.mood].emoji}${long ? ` ${MOODS[f.mood].label.toLowerCase()}` : ''}`);
-  if (!long && f.last_workout_at) parts.push(`💪 ${agoLabel(dateKey(new Date(f.last_workout_at)), today)}`);
-  return parts.join(' · ');
+  const days = f?.duo?.days;
+  if (days == null) return long ? 'Touche pour voir son profil' : '';
+  const st = stageOf(days);
+  return long ? `${st.emoji} Streak à deux : ${daysLabel(days)}` : `${st.emoji} ${days}`;
+}
+
+/** Supprime une discussion de son côté (après confirmation). Renvoie true si c'est fait. */
+async function confirmClear({ id, name, group = false }) {
+  const ok = await confirmSheet({
+    title: group ? `Supprimer la discussion « ${name} » ?` : `Supprimer la discussion avec ${name || 'cet ami'} ?`,
+    message: group
+      ? 'Les messages disparaissent de ton côté seulement. Tu restes dans le groupe.'
+      : `Les messages disparaissent de ton côté seulement. ${name || 'Ton ami'} reste dans tes amis.`,
+    confirmLabel: 'Supprimer', danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await social.clearChat(id);
+    toast('Discussion supprimée');
+    return true;
+  } catch (e) {
+    toast(e.message || 'Suppression impossible');
+    return false;
+  }
+}
+
+/**
+ * Profil d'un ami : sa streak à deux avec toi, et ce qu'il a choisi de montrer (sa plante, des objectifs, des cibles).
+ * onChange : la streak à deux a été créée ou arrêtée.
+ */
+export function openFriendProfile(f, { onChange } = {}) {
+  const name = f.name || 'Ton ami';
+  const sc = f.showcase || {};
+  sheet((close) => {
+    const duo = f.duo;
+    const duoBlock = duo
+      ? h('div', { class: 'fp-duo' },
+        plantArt(stageOf(duo.days).id, { size: 92 }),
+        h('div', { class: 'fp-duo-txt' },
+          h('b', null, `Streak à deux · ${stageOf(duo.days).name}`),
+          h('span', null, duo.days ? `${daysLabel(duo.days)} arrosés ensemble` : 'Elle attend votre premier jour arrosé ensemble'),
+          h('span', { class: 'faint' }, duo.me_today && duo.them_today ? 'Vous avez tous les deux arrosé aujourd’hui 💧'
+            : duo.me_today ? `${name} n’a pas encore arrosé aujourd’hui` : duo.them_today ? `${name} a arrosé : à toi !` : 'Personne n’a encore arrosé aujourd’hui'),
+          h('button', { class: 'link-btn fp-stop', onClick: async () => {
+            if (!(await confirmSheet({ title: 'Arrêter la streak à deux ?', message: `Votre graine commune avec ${name} disparaît.`, confirmLabel: 'Arrêter', danger: true }))) return;
+            try {
+              await social.stopDuo(f.id);
+              close();
+              toast('Streak à deux arrêtée');
+              onChange?.();
+            } catch (e) {
+              toast(e.message);
+            }
+          } }, 'Arrêter')))
+      : h('div', { class: 'fp-duo empty' },
+        h('div', { class: 'fp-duo-txt' },
+          h('b', null, 'Streak à deux 🌱'),
+          h('span', null, `Une graine commune avec ${name} : elle pousse chaque jour où vous arrosez tous les deux.`)),
+        h('button', { class: 'btn primary small', onClick: async (e) => {
+          e.currentTarget.disabled = true;
+          try {
+            await social.startDuo(f.id);
+            haptic();
+            close();
+            toast(`🌱 Graine à deux plantée avec ${name}`);
+            onChange?.();
+          } catch (err) {
+            e.currentTarget.disabled = false;
+            toast(err.message || 'Impossible pour l’instant');
+          }
+        } }, 'Planter'));
+    const stage = sc.plant ? STAGES.find((s) => s.id === sc.plant.stage) || stageOf(sc.plant.days) : null;
+    const parts = [];
+    if (stage) {
+      parts.push(h('div', { class: 'fp-plant' }, plantArt(stage.id, { size: 72 }),
+        h('div', { class: 'fp-duo-txt' }, h('b', null, `Sa plante · ${stage.name}`), h('span', null, `${daysLabel(sc.plant.days)} de croissance`))));
+    }
+    if (sc.objectives?.length) {
+      parts.push(h('div', { class: 'section-title' }, 'Ses objectifs du jour'),
+        h('div', { class: 'list' }, sc.objectives.map((o) => h('div', { class: 'row' },
+          h('span', { class: 'fp-ic' }, o.emoji || (o.icon ? icon(o.icon, 18) : '•')),
+          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, o.label)),
+          h('span', { class: 'row-end' }, o.value)))));
+    }
+    if (sc.targets?.length) {
+      parts.push(h('div', { class: 'section-title' }, 'Ses cibles'),
+        h('div', { class: 'list' }, sc.targets.map((t) => h('div', { class: 'row fp-target' },
+          h('div', { class: 'row-main' },
+            h('div', { class: 'row-title' }, t.met ? `🏆 ${t.label}` : t.label),
+            h('div', { class: 'row-sub' }, `${t.value} · cible ${t.target}`),
+            h('div', { class: 'plant-bar' }, h('i', { style: { width: `${t.pct}%` } }))),
+          h('span', { class: 'row-end' }, `${t.pct} %`)))));
+    }
+    return [
+      h('div', { class: 'fp-head' }, avatarEl({ name: f.name, url: f.avatar_url, size: 'big' }), h('b', null, name)),
+      duoBlock,
+      ...(parts.length ? parts : [h('p', { class: 'faint fp-empty' }, `${name} n’a encore rien choisi de montrer sur son profil.`)]),
+      h('button', { class: 'btn block', onClick: async () => {
+        if (social.droppedToday(f.id)) return toast('Goutte déjà envoyée aujourd’hui 💧');
+        try {
+          await social.sendDrop(f.id);
+          haptic();
+          toast(`💧 Goutte envoyée à ${name}`);
+        } catch (e) {
+          toast(e.message || 'Envoi impossible');
+        }
+      } }, icon('drop', 18), 'Envoyer une goutte'),
+    ];
+  }, { title: 'Profil', cls: 'fp-sheet' });
 }
 
 /** Bouton « goutte » : encourage un ami à arroser sa plante (une goutte par jour et par personne). */
@@ -181,7 +283,7 @@ export function friendsView(root) {
     const low = f.mood != null && f.mood_date === today && f.mood <= 2;
     const status = friendStatus(f);
     const preview = f.last_body ? `${f.last_mine ? 'Toi : ' : ''}${f.last_body}` : 'Dis-lui bonjour 👋';
-    return h('div', { class: 'conv-item' },
+    return swipeReveal(h('div', { class: 'conv-item' },
       h('button', { class: `row conv-row ${low ? 'low' : ''} ${f.unread ? 'unread' : ''}`, onClick: () => navigate(`/friends/${f.id}`) },
         avatarEl({ name: f.name, url: f.avatar_url }),
         h('div', { class: 'row-main' },
@@ -189,18 +291,19 @@ export function friendsView(root) {
           h('div', { class: 'row-sub' }, preview),
           low ? h('div', { class: 'friend-care' }, icon('message', 13), 'Prends de ses nouvelles') : null),
         h('div', { class: 'row-end' }, h('div', { class: 'conv-time' }, shortWhen(f.last_at)), f.unread ? h('span', { class: 'badge' }, f.unread) : null)),
-      dropButton(f));
+      dropButton(f)), { onAction: async () => { if (await confirmClear({ id: f.id, name: f.name })) load(); } });
   }
 
   function groupRow(g, me) {
     const who = g.last_mine ? 'Toi' : g.last_sender || '';
     const preview = g.last_body ? `${who ? `${who} : ` : ''}${g.last_body}` : `${memberNames(g, me)} · dis bonjour 👋`;
-    return h('button', { class: `row conv-row ${g.unread ? 'unread' : ''}`, onClick: () => navigate(`/groups/${g.id}`) },
+    return swipeReveal(h('button', { class: `row conv-row ${g.unread ? 'unread' : ''}`, onClick: () => navigate(`/groups/${g.id}`) },
       groupAvatarEl(g.members),
       h('div', { class: 'row-main' },
         h('div', { class: 'conv-title' }, h('span', { class: 'row-title' }, g.name), h('span', { class: 'conv-status' }, `${g.members?.length || 0} membres`)),
         h('div', { class: 'row-sub' }, preview)),
-      h('div', { class: 'row-end' }, h('div', { class: 'conv-time' }, shortWhen(g.last_at)), g.unread ? h('span', { class: 'badge' }, g.unread) : null));
+      h('div', { class: 'row-end' }, h('div', { class: 'conv-time' }, shortWhen(g.last_at)), g.unread ? h('span', { class: 'badge' }, g.unread) : null)),
+    { onAction: async () => { if (await confirmClear({ id: g.id, name: g.name, group: true })) load(); } });
   }
 
   async function load() {
@@ -255,13 +358,12 @@ export function friendsView(root) {
     h('div', { class: 'fr-tools' }, codeBtn, addToggle, groupBtn),
     codePanel,
     addPanel,
-    content,
-    h('p', { class: 'faint fr-note' }, 'Tes amis voient ton prénom et ta photo. Ton humeur, tes séances et tes journées parfaites seulement si tu l’actives dans ton profil.'));
+    content);
 
   root.append(h('div', { class: 'view' },
     pageHeader({ title: 'Amis', onBack: () => back('/'), actions: [h('button', { class: 'icon-btn', 'aria-label': 'Actualiser', onClick: load }, icon('refresh', 20))] }),
     page));
-  helpOnce('friends', { title: 'Tes amis', iconName: 'users', text: ['« Mon code » : ton code à 6 chiffres à partager. « Ajouter » : entre celui d’un ami, il reçoit une demande.', 'La goutte 💧 à droite d’un ami l’encourage à arroser sa plante (une par jour). « Groupe » crée une discussion à plusieurs, avec un arbre commun.'] });
+  helpOnce('friends', { title: 'Tes amis', iconName: 'users', text: ['« Mon code » : ton code à 6 chiffres à partager. « Ajouter » : entre celui d’un ami, il reçoit une demande.', 'La goutte 💧 à droite d’un ami l’encourage à arroser sa plante. Glisse une discussion vers la gauche pour la supprimer. Dans une discussion, touche le nom de ton ami pour voir son profil et planter une graine à deux.'] });
   return () => document.removeEventListener('visibilitychange', onVis);
 }
 
@@ -493,6 +595,7 @@ function conversationView(root, cfg) {
 
   return {
     rerender: renderMessages,
+    reload: () => poll(true),
     cleanup: () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
@@ -510,11 +613,29 @@ export function chatView(root, friendId) {
   const sub = h('span', { class: 'chat-head-sub' }, friendStatus(f, { long: true }));
   const avatarBox = h('span', { class: 'chat-head-avatar' }, avatarEl({ name: f?.name, url: f?.avatar_url }));
 
+  const refreshFriend = () => social.listFriends().then((l) => {
+    const x = l.find((y) => y.id === friendId);
+    if (!x) return;
+    friendCache.set(x.id, x);
+    title.textContent = x.name || 'Discussion';
+    sub.textContent = friendStatus(x, { long: true });
+    avatarBox.replaceChildren(avatarEl({ name: x.name, url: x.avatar_url }));
+  }).catch(() => {});
+  const showProfile = () => openFriendProfile(friendCache.get(friendId) || { id: friendId }, { onChange: refreshFriend });
+
   async function menu() {
-    const choice = await actionSheet(friendCache.get(friendId)?.name || 'Ami', [
+    const cur = friendCache.get(friendId);
+    const choice = await actionSheet(cur?.name || 'Ami', [
+      { id: 'profile', label: 'Voir son profil', icon: 'user' },
       { id: 'drop', label: 'Envoyer une goutte 💧', icon: 'drop' },
+      { id: 'clear', label: 'Supprimer la discussion', icon: 'trash' },
       { id: 'remove', label: 'Retirer de mes amis', icon: 'trash', danger: true },
     ]);
+    if (choice === 'profile') return showProfile();
+    if (choice === 'clear') {
+      if (await confirmClear({ id: friendId, name: cur?.name })) view.reload();
+      return;
+    }
     if (choice === 'drop') {
       const f = friendCache.get(friendId) || { id: friendId };
       if (social.droppedToday(friendId)) return toast('Goutte déjà envoyée aujourd’hui 💧');
@@ -543,19 +664,13 @@ export function chatView(root, friendId) {
     send: (body, payload) => social.sendMessage(friendId, body, payload),
     markRead: () => social.markRead(friendId),
     header: { avatar: avatarBox, title, sub },
+    onHeader: showProfile,
     menu,
     receipts: true,
     peerName: () => friendCache.get(friendId)?.name || '',
   });
 
-  social.listFriends().then((l) => {
-    const x = l.find((y) => y.id === friendId);
-    if (!x) return;
-    friendCache.set(x.id, x);
-    title.textContent = x.name || 'Discussion';
-    sub.textContent = friendStatus(x, { long: true });
-    avatarBox.replaceChildren(avatarEl({ name: x.name, url: x.avatar_url }));
-  }).catch(() => {});
+  refreshFriend();
   return view.cleanup;
 }
 

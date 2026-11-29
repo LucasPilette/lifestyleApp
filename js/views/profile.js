@@ -1,8 +1,8 @@
-// Profil : prénom et photo, puis en sous-menus dépliables : code ami, thème, widgets de l'accueil, ce qui arrose la graine,
-// routines, partage et notifications.
+// Profil : prénom et photo, puis en sous-menus dépliables : code ami, ce que voient mes amis, thème, objectifs de
+// l'accueil, ce qui arrose la graine, routines, partage et notifications.
 
 import { h, icon } from '../core/dom.js';
-import { state, updateSettings, setDayFields, updateMeta, subscribe } from '../core/store.js';
+import { state, updateSettings, setDayFields, updateMeta, subscribe, doneSessions } from '../core/store.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, stepper, toggle, toast, segmented } from '../core/ui.js';
 import { allWidgets, cleanWidgets, formatFriendCode, reconcileHabits } from '../core/prefs.js';
@@ -12,6 +12,9 @@ import { themePicker, widgetPicker, flameToggle, habitsEditor, notificationToggl
 import { isConfigured, ensureProfile, syncName, schedulePushStatus, setAvatar } from '../core/social.js';
 import { avatarEl, pickAvatar } from '../components/avatar.js';
 import { foldGroup } from '../components/fold.js';
+import { helpOnce } from '../components/tour.js';
+import { evaluateGoal } from '../core/goals.js';
+import { goalList } from '../components/goal-editor.js';
 import { THEMES, MODES, WIDGETS } from '../core/prefs.js';
 
 /** Carte « code ami » (réutilisée par l'écran Amis). */
@@ -132,13 +135,47 @@ export default function profileView(root) {
     return parts.join(' · ');
   };
   const fold = foldGroup('profile');
-  let widgetsFold, waterFold, themeFold, habitsFold, friendsFold;
+  let widgetsFold, waterFold, themeFold, habitsFold, friendsFold, showcaseFold;
+
+  // Ce que voient mes amis en touchant mon profil : rien par défaut, au choix plante, objectifs, cibles
+  const showcase = () => ({ plant: false, widgets: [], goals: [], ...(state.settings.showcase || {}) });
+  const setShowcase = (patch) => { updateSettings({ showcase: { ...showcase(), ...patch } }); schedulePushStatus(); };
+  const showcaseSub = () => {
+    const s = showcase();
+    const parts = [s.plant && 'ta plante', s.widgets.length && `${s.widgets.length} objectif${s.widgets.length > 1 ? 's' : ''}`, s.goals.length && `${s.goals.length} cible${s.goals.length > 1 ? 's' : ''}`].filter(Boolean);
+    return parts.length ? `Visible : ${parts.join(', ')}` : 'Rien pour l’instant';
+  };
+  function showcaseBody() {
+    const defs = allWidgets(state.settings.customWidgets || []);
+    const shownIds = cleanWidgets(state.settings.widgets, state.settings.customWidgets);
+    const ctx = { days: state.days, sessions: doneSessions(), exercises: state.exercises, today: todayKey(), custom: state.settings.customWidgets || [] };
+    const goals = goalList().map((k) => evaluateGoal(k, state.settings.objectives?.[k], ctx)).filter((r) => r.def.kind !== 'unknown' && r.status !== 'unset');
+    const pick = (key, id, on) => setShowcase({ [key]: on ? [...new Set([...showcase()[key], id])] : showcase()[key].filter((x) => x !== id) });
+    return [
+      h('p', { class: 'pf-hint' }, 'Quand un ami touche ton nom dans une discussion, il voit ce que tu choisis ici. Rien n’est montré par défaut.'),
+      h('div', { class: 'list' },
+        h('div', { class: 'row' }, h('span', { class: 'fp-ic' }, '🌱'),
+          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Ma plante'), h('div', { class: 'row-sub' }, 'Son stade et ses jours de croissance')),
+          toggle(!!showcase().plant, (v) => setShowcase({ plant: v }), 'Ma plante'))),
+      h('div', { class: 'field-label' }, 'Mes objectifs du jour (régularité sur 7 jours)'),
+      h('div', { class: 'list' }, shownIds.map((id) => h('div', { class: 'row' },
+        h('span', { class: 'fp-ic' }, defs[id].emoji || icon(defs[id].icon, 18)),
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, defs[id].label)),
+        toggle(showcase().widgets.includes(id), (v) => pick('widgets', id, v), defs[id].label)))),
+      goals.length ? h('div', { class: 'field-label' }, 'Mes cibles (progression)') : '',
+      goals.length ? h('div', { class: 'list' }, goals.map((r) => h('div', { class: 'row' },
+        h('span', { class: 'fp-ic' }, '🎯'),
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, r.def.label)),
+        toggle(showcase().goals.includes(r.key), (v) => pick('goals', r.key, v), r.def.label)))) : '',
+    ];
+  }
   const refreshSubs = () => {
     widgetsFold.setSub(shortList(widgetNames()));
     waterFold.setSub(waterSub());
     themeFold.setSub(themeSub());
     habitsFold.setSub(state.settings.habits?.length ? `${state.settings.habits.length} routine${state.settings.habits.length > 1 ? 's' : ''}` : 'Aucune routine');
     friendsFold.setSub(friendsSub());
+    showcaseFold.setSub(showcaseSub());
   };
   const unsubscribe = subscribe((type) => type === 'settings' && refreshSubs());
 
@@ -149,19 +186,23 @@ export default function profileView(root) {
       sub: state.settings.friendCode ? formatFriendCode(state.settings.friendCode) : 'À partager à tes amis',
       body: () => friendCodeCard(),
     }),
+    showcaseFold = fold({
+      id: 'showcase', icon: 'user', color: 'var(--water)', title: 'Ce que voient mes amis', sub: showcaseSub(),
+      body: showcaseBody,
+    }),
     themeFold = fold({
       id: 'theme', icon: 'sun', color: 'var(--accent-2)', title: 'Apparence', sub: themeSub(),
       body: () => themePicker({ theme: st.theme, mode: st.mode, onChange: (t) => { updateSettings(t); applyTheme(t); } }),
     }),
     widgetsFold = fold({
-      id: 'widgets', icon: 'list', color: 'var(--c-sleep)', title: 'Widgets de l’accueil', sub: shortList(widgetNames()),
+      id: 'widgets', icon: 'list', color: 'var(--c-sleep)', title: 'Objectifs de l’accueil', sub: shortList(widgetNames()),
       body: () => [
         widgetPicker({
           value: cleanWidgets(st.widgets, st.customWidgets), reorder: true, defs: allWidgets(st.customWidgets),
           onChange: (v) => { updateSettings({ widgets: v }); renderFlame(); },
           onEdit: (id) => navigate(`/widgets/${id}`),
         }),
-        h('button', { class: 'btn dashed block', onClick: () => navigate('/widgets/new') }, icon('plus', 18), 'Créer un widget'),
+        h('button', { class: 'btn dashed block', onClick: () => navigate('/widgets/new') }, icon('plus', 18), 'Ajouter ou créer un objectif'),
       ],
     }),
     waterFold = fold({
@@ -192,5 +233,6 @@ export default function profileView(root) {
       h('button', { class: 'btn ghost block', onClick: () => navigate('/welcome') }, icon('refresh', 18), 'Refaire le questionnaire d’accueil')));
 
   root.append(h('div', { class: 'view' }, pageHeader({ title: 'Profil', onBack: () => back('/') }), page));
+  helpOnce('profile', { title: 'Ton profil', iconName: 'user', text: ['Ton code ami, ton thème, tes objectifs de l’accueil et ce qui arrose ta graine 💧, tes routines, et tes notifications.', '« Ce que voient mes amis » : choisis ce qui s’affiche quand un ami touche ton nom (ta plante, des objectifs, des cibles). Rien n’est montré par défaut.'] });
   return unsubscribe;
 }
