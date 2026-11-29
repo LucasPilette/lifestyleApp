@@ -82,10 +82,12 @@ export function weightRequired(days, date) {
  * réglés par le store d'après la personnalisation de l'utilisateur. Défaut historique : calories + protéines.
  */
 export const NUTRITION_DEFAULT = { fields: ['kcal', 'prot'] };
+/** Idem pour le sommeil (custom.__sleep) : durée et / ou qualité. */
+export const SLEEP_DEFAULT = { fields: ['sleepMin', 'sleepQ'] };
 
 /** Ce qui rend chaque rubrique « faite » pour la journée. */
 const DAY_CHECKS = {
-  sleep: { label: 'sommeil', ok: (d) => d.sleepMin != null && d.sleepQ != null },
+  sleep: { label: 'sommeil', ok: (d, days, date, custom) => (custom?.__sleep || SLEEP_DEFAULT.fields).every((f) => d[f] != null) },
   nutrition: { label: 'nutrition', ok: (d, days, date, custom) => (custom?.__nutrition || NUTRITION_DEFAULT.fields).every((f) => d[f] != null) },
   mood: { label: 'humeur', ok: (d) => d.mood != null },
   // Pesée tous les 3 jours : faite si pesé ce jour-là ou si la dernière pesée est récente.

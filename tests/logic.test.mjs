@@ -423,9 +423,9 @@ test('préférences : widgets selon les objectifs, flamme effective', async () =
   assert.deepEqual(p.cleanWidgets(['mood', 'nope', 'mood', 'sleep']), ['mood', 'sleep']);
   assert.deepEqual(p.defaultFlameFor(['sleep', 'weight', 'steps', 'training', 'routines']), ['sleep', 'training', 'routines']);
   // Réglages historiques : sommeil + nutrition + humeur, et le minimum de séances
-  assert.deepEqual(p.flameRules({}), { items: ['sleep', 'nutrition', 'mood'], weekly: true, custom: { __nutrition: ['kcal', 'prot'] } });
+  assert.deepEqual(p.flameRules({}), { items: ['sleep', 'nutrition', 'mood'], weekly: true, custom: { __nutrition: ['kcal', 'prot'], __sleep: ['sleepMin', 'sleepQ'] } });
   // Un widget retiré de l'accueil ne compte plus pour la flamme
-  assert.deepEqual(p.flameRules({ widgets: ['sleep', 'routines'], flame: ['sleep', 'training', 'routines'] }), { items: ['sleep', 'routines'], weekly: false, custom: { __nutrition: ['kcal', 'prot'] } });
+  assert.deepEqual(p.flameRules({ widgets: ['sleep', 'routines'], flame: ['sleep', 'training', 'routines'] }), { items: ['sleep', 'routines'], weekly: false, custom: { __nutrition: ['kcal', 'prot'], __sleep: ['sleepMin', 'sleepQ'] } });
 });
 
 test('routines : cocher, total mémorisé par jour, liste modifiée', async () => {
@@ -970,4 +970,22 @@ test('nutrition personnalisable : calories ± macros, qualité des repas, oui / 
   assert.deepEqual(keys(undefined), ['kcal', 'avg:prot']);
   assert.deepEqual(keys({ mode: 'kcal', macros: ['carbs', 'fat'] }), ['kcal', 'avg:carbs', 'avg:fat']);
   assert.deepEqual(keys({ mode: 'quality' }), []);
+});
+
+
+test('sommeil personnalisable : durée et / ou qualité (émojis ou chiffres)', async () => {
+  const p = await import('../js/core/prefs.js');
+  const m = await import('../js/core/metrics.js');
+  assert.deepEqual(p.sleepMode({}), { duration: true, quality: 'emoji' });
+  assert.deepEqual(p.sleepMode({ sleep: { duration: false, quality: 'none' } }), { duration: true, quality: 'none' }); // jamais rien à noter
+  assert.deepEqual(p.sleepFields(p.sleepMode({ sleep: { duration: false, quality: 'emoji' } })), ['sleepQ']);
+  assert.deepEqual(p.sleepFields(p.sleepMode({ sleep: { quality: 'none' } })), ['sleepMin']);
+  const days = new Map([['2026-11-29', { sleepMin: 450 }], ['2026-11-28', { sleepQ: 4 }]]);
+  const done = (settings, k) => m.dayChecklist(days, k, ['sleep'], p.flameRules({ ...settings, widgets: ['sleep'], flame: ['sleep'] }).custom).perfect;
+  assert.equal(done({}, '2026-11-29'), false); // durée + qualité : il manque la qualité
+  assert.equal(done({ sleep: { duration: true, quality: 'none' } }, '2026-11-29'), true);
+  assert.equal(done({ sleep: { duration: false, quality: 'emoji' } }, '2026-11-28'), true);
+  const g = await import('../js/core/goals.js');
+  assert.deepEqual([...g.widgetTargets({ widgets: ['sleep'], goals: { sleepMin: 480 }, sleep: { duration: false, quality: 'emoji' } }).keys()], []);
+  assert.deepEqual(g.addableGoals(['sleep'], [], undefined, { duration: false, quality: 'number' }).map((x) => x.key), ['avg:sleepQ', 'rate:sleep']);
 });

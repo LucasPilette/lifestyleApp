@@ -2,7 +2,7 @@
 // Le bloc ci-dessous est régénéré par `node tools/release.mjs` à chaque publication.
 
 // <generated>
-const VERSION = '2026.11.29-004327f';
+const VERSION = '2026.11.29-5a34003';
 const ASSETS = [
   "./",
   "./css/app.css",
@@ -21,6 +21,7 @@ const ASSETS = [
   "./js/components/friend-profile.js",
   "./js/components/goal-editor.js",
   "./js/components/nutrition-setup.js",
+  "./js/components/objective-settings.js",
   "./js/components/plant.js",
   "./js/components/prefs-ui.js",
   "./js/components/recap-sheet.js",

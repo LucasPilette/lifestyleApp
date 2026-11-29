@@ -11,7 +11,7 @@ import { VERSION } from '../version.js';
 import { evaluateGoal } from '../core/goals.js';
 import { editGoal, goalList } from '../components/goal-editor.js';
 import { doneSessions } from '../core/store.js';
-import { cleanWidgets, nutritionMode, MACROS } from '../core/prefs.js';
+import { cleanWidgets, nutritionMode, MACROS, sleepMode } from '../core/prefs.js';
 import { openNutritionSetup } from '../components/nutrition-setup.js';
 import { foldGroup } from '../components/fold.js';
 import { accountBody } from '../components/account.js';
@@ -127,7 +127,7 @@ export default function settingsView(root) {
     return list.length ? `${list.length} cible${list.length > 1 ? 's' : ''}${met ? ` · ${met} atteinte${met > 1 ? 's' : ''}` : ''}` : 'Aucune pour l’instant';
   };
   const dailySub = () => [
-    has('sleep') && fmtSleep(state.settings.goals.sleepMin || 480),
+    has('sleep') && sleepMode(state.settings).duration && fmtSleep(state.settings.goals.sleepMin || 480),
     has('nutrition') && nutritionMode(state.settings).mode === 'kcal' && state.settings.goals.kcal && `${fmtNum(state.settings.goals.kcal)} kcal`,
     has('steps') && state.settings.goals.steps && `${fmtNum(state.settings.goals.steps)} pas`,
     has('training') && `${state.settings.goals.minSessions || 3} séances / sem.`,
@@ -136,7 +136,7 @@ export default function settingsView(root) {
   const dailyFold = widgets.some((w) => ['sleep', 'nutrition', 'steps', 'training'].includes(w)) ? fold({
     id: 'daily', icon: 'calendar', color: 'var(--c-sleep)', title: 'Objectifs quotidiens', sub: dailySub(),
     body: () => h('div', { class: 'list' },
-      has('sleep') && row('Sommeil', null, stepper({ value: g.sleepMin || 480, step: 15, min: 240, max: 720, format: fmtSleep, onChange: (v) => { updateSettings({ goals: { sleepMin: v } }); dailyFold.setSub(dailySub()); } })),
+      has('sleep') && sleepMode(state.settings).duration && row('Sommeil', null, stepper({ value: g.sleepMin || 480, step: 15, min: 240, max: 720, format: fmtSleep, onChange: (v) => { updateSettings({ goals: { sleepMin: v } }); dailyFold.setSub(dailySub()); } })),
       has('nutrition') && nutritionMode(state.settings).mode === 'kcal' && row('Calories', 'Atteint à ±10 %', goalInput('kcal', 'kcal')),
       ...(has('nutrition') ? nutritionMode(state.settings).macros.map((m) => row(MACROS[m], m === 'prot' ? 'Minimum' : 'Atteint à ±10 %', goalInput(m, 'g', '72px'))) : []),
       has('nutrition') && h('button', { class: 'row', onClick: () => openNutritionSetup({ onDone: () => navigate('/settings', { replace: true }) }) },

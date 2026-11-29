@@ -2109,13 +2109,15 @@ body::before {
 /* Les feuilles qui débordent défilent : leurs blocs ne doivent jamais s'écraser (listes, boutons). */
 .sheet-body > * { flex-shrink: 0; }
 
-/* La planète sous les widgets de l'accueil (toucher : ta plante) */
+/* La planète : fixée au bas de l'écran, au-dessus de la barre du bas et derrière les derniers objectifs,
+   visible sans défiler ; en fin de page, elle apparaît en entier sous « Modifier / Ajouter ». */
 .home-planet {
-  position: relative; display: block; width: calc(100% + 32px); margin: 4px -16px 0; height: 210px; overflow: hidden; text-align: center;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 82%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 82%, transparent 100%);
+  position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 58px); z-index: -1; height: 200px; pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 35%); mask-image: linear-gradient(180deg, transparent 0%, #000 35%);
 }
-.home-planet .planet-scene { width: 100%; height: 100%; }
+.home-planet .planet-scene { width: 100%; height: 100%; opacity: 0.7; }
+.home-planet .pl-star { display: none; }
+.home-view .home-page { padding-bottom: 150px; }
 .info-btn { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--text-3); margin-right: auto; }
 .info-btn[aria-expanded="true"] { color: var(--fert); background: color-mix(in srgb, var(--fert) 14%, transparent); }
 .plant-fert-more { font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
@@ -2481,3 +2483,19 @@ body::before {
 
 @media (prefers-reduced-motion: reduce) { .drop-recv-drop { animation: none; top: 40px; } }
 .ob-count { margin: -4px 2px 0; color: var(--text-3) !important; font-weight: 600; }
+
+/* Sommeil : durée et / ou qualité en émojis ; repas : note en chiffres */
+.sleep-duration { display: flex; align-items: center; gap: 6px; }
+.sleep-duration .num-input { width: 58px; height: 44px; }
+.sleep-moods { margin-top: 10px; }
+.sleep-duration + .sleep-moods, .sleep-duration + .quality { margin-top: 12px; }
+.food-q .q-dot.on { background: color-mix(in srgb, var(--c-kcal) 30%, var(--surface-2)); border-color: color-mix(in srgb, var(--c-kcal) 55%, transparent); }
+.food-q .q-dot.sel { background: var(--c-kcal); border-color: var(--c-kcal); color: #fff; }
+.food-q .q-dot { height: 44px; border-radius: 12px; }
+.sleep-picker { display: flex; flex-direction: column; gap: 8px; }
+.sleep-picker-hint { margin: 0 2px; }
+.ob-obj .sleep-picker { margin-top: 2px; }
+.nut-target .num-input { width: 110px; text-align: right; }
+.home-page.editing .rb-water { display: none; }
+.home-page.editing .rb-tools { gap: 5px; }
+.home-page.editing .rb-tool { width: 34px; height: 34px; }

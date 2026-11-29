@@ -6,7 +6,7 @@ import { state, getDay, setDayField, setDayFields, setDayCustom, activeSession, 
 import { todayKey, addDays, formatLong, formatCompact, formatShort, weekStart, dateKey, agoLabel, formatWeekday } from '../core/date.js';
 import { METRICS, MOODS, meetsGoal, dayChecklist, weekTraining, weightRequired, lastValueBefore } from '../core/metrics.js';
 import { growth, STAGES } from '../core/growth.js';
-import { openPlantSheet, celebrateStage, introduceGrow, planetScene, PLANET_LIFE } from '../components/plant.js';
+import { openPlantSheet, celebrateStage, introduceGrow, planetScene } from '../components/plant.js';
 import { openRecap } from '../components/recap-sheet.js';
 import { recapWeek } from '../core/recap.js';
 import { isUnlocked, checkUnlocks, upcomingUnlock } from '../components/unlock.js';
@@ -19,7 +19,8 @@ import { fmtNum, fmtClock, fmtSleep, parseNum } from '../core/format.js';
 import { debounce } from '../core/util.js';
 import { toast, sheet, sheetOpen } from '../core/ui.js';
 import { openNutritionSetup } from '../components/nutrition-setup.js';
-import { allWidgets, cleanWidgets, flameRules, toggleHabit, habitsComplete, reconcileHabits, CUSTOM_KINDS, customDone, customSummary, toggleCustomItem, nutritionMode, nutritionFields, FOOD_QUALITY } from '../core/prefs.js';
+import { allWidgets, cleanWidgets, flameRules, toggleHabit, habitsComplete, reconcileHabits, CUSTOM_KINDS, customDone, customSummary, toggleCustomItem, nutritionMode, nutritionFields, FOOD_QUALITY_HINT, sleepMode, sleepFields, SLEEP_EMOJIS } from '../core/prefs.js';
+import { openObjectiveSettings, hasObjectiveSettings } from '../components/objective-settings.js';
 import { startTour } from '../components/tour.js';
 import { inboxCount, takeDrops } from '../core/social.js';
 import { openDropReceived } from '../components/friend-profile.js';
@@ -131,7 +132,7 @@ export default function home(root, dateParam) {
     openPlantSheet(g, { rules: waterRuleText(), todo: todoText(c), onRecap: () => openRecap(), unlock: upcomingUnlock(g.watered.size) });
   };
   // La planète de l'histoire, sous les widgets : elle reprend vie au fil des stades.
-  const planet = h('button', { class: 'home-planet', onClick: () => showPlant() });
+  const planet = h('div', { class: 'home-planet', 'aria-hidden': 'true' });
   let planetStage = null;
   const water = () => openWatering(growth(state.days, today, streakOpts()), { onDone: () => refresh() });
   const ringBox = h('button', { class: 'ring-box', onClick: () => (ringBox.classList.contains('to-water') ? water() : showPlant()) });
@@ -196,7 +197,6 @@ export default function home(root, dateParam) {
     if (planetStage !== g.index) {
       planetStage = g.index;
       planet.replaceChildren(planetScene(g.index));
-      planet.setAttribute('aria-label', `Ta planète : ${PLANET_LIFE[g.index]}. Ouvrir ta plante`);
     }
     // Semaine de démarrage : elle ne fait jamais perdre de stade, inutile d'alerter.
     const grace = streakOpts().graceUntil;
@@ -259,6 +259,9 @@ export default function home(root, dateParam) {
       reflow();
     };
     return h('div', { class: 'rb-tools' },
+      hasObjectiveSettings(id)
+        ? h('button', { class: 'rb-tool', 'aria-label': `Régler ${title}`, onClick: (e) => { e.stopPropagation(); openObjectiveSettings(id, { onDone: reflow }); } }, icon('sliders', 16))
+        : '',
       h('button', {
         class: `rb-tool water ${waters ? 'on' : ''}`, 'aria-pressed': String(waters), 'aria-label': `${title} : arrose ta graine`,
         onClick: (e) => {
@@ -378,15 +381,21 @@ export default function home(root, dateParam) {
     if (hh == null && mm == null) return save('sleepMin', null);
     save('sleepMin', Math.min(24 * 60, Math.max(0, (hh || 0) * 60 + Math.min(59, mm || 0))));
   }
+  const sl = sleepMode(state.settings);
+  const slFields = sleepFields(sl);
   let quality = d0.sleepQ ?? null;
-  const qWrap = h('div', { class: 'quality', role: 'radiogroup', 'aria-label': 'Qualité du sommeil sur 5' });
+  const qWrap = h('div', { class: sl.quality === 'emoji' ? 'moods sleep-moods' : 'quality', role: 'radiogroup', 'aria-label': 'Qualité du sommeil sur 5' });
+  const qLabel = h('div', { class: 'rb-hint' });
   const renderQuality = () => {
+    qLabel.textContent = sl.duration
+      ? `Durée de la nuit${sl.quality !== 'none' ? `, puis comment tu as dormi${quality ? ` : ${QUALITY_LABELS[quality].toLowerCase()}` : ''}` : ''}`
+      : quality ? QUALITY_LABELS[quality] : 'Comment as-tu dormi ?';
     qWrap.replaceChildren(...[1, 2, 3, 4, 5].map((n) =>
       h('button', {
-        class: `q-dot ${quality && n <= quality ? 'on' : ''} ${n === quality ? 'sel' : ''}`,
+        class: sl.quality === 'emoji' ? `mood ${n === quality ? 'sel' : ''}` : `q-dot ${quality && n <= quality ? 'on' : ''} ${n === quality ? 'sel' : ''}`,
         role: 'radio', 'aria-checked': String(n === quality), 'aria-label': `${n} sur 5 : ${QUALITY_LABELS[n]}`,
         onClick: () => { quality = quality === n ? null : n; renderQuality(); haptic(); saveNow('sleepQ', quality); },
-      }, n)));
+      }, sl.quality === 'emoji' ? SLEEP_EMOJIS[n] : n)));
   };
   renderQuality();
   // Rubriques : construites à la demande, affichées selon les widgets choisis (et dans leur ordre).
@@ -395,15 +404,21 @@ export default function home(root, dateParam) {
     id: 'sleep', color: 'var(--c-sleep)', iconName: 'moon', title: 'Sommeil', chartTo: '/metric/sommeil',
     summary: () => {
       const d = day();
-      if (d.sleepMin == null && d.sleepQ == null) return null;
-      return [d.sleepMin != null ? fmtSleep(d.sleepMin) : '', d.sleepQ ? `${d.sleepQ}/5` : ''].filter(Boolean).join(' · ');
+      const parts = [
+        sl.duration && d.sleepMin != null ? fmtSleep(d.sleepMin) : '',
+        sl.quality !== 'none' && d.sleepQ ? (sl.quality === 'emoji' ? SLEEP_EMOJIS[d.sleepQ] : `${d.sleepQ}/5`) : '',
+      ].filter(Boolean);
+      return parts.length ? parts.join(' · ') : null;
     },
-    done: () => day().sleepMin != null && day().sleepQ != null,
+    done: () => slFields.every((f) => day()[f] != null),
     body: [
-      h('div', { class: 'sleep-row' },
-        h('div', { class: 'duration' }, hIn, h('span', { class: 'unit' }, 'h'), mIn, h('span', { class: 'unit' }, 'min')),
-        qWrap),
-      h('div', { class: 'rb-hint' }, 'Durée de la nuit, puis qualité de 1 à 5'),
+      sl.duration && sl.quality === 'number'
+        ? h('div', { class: 'sleep-row' }, h('div', { class: 'duration' }, hIn, h('span', { class: 'unit' }, 'h'), mIn, h('span', { class: 'unit' }, 'min')), qWrap)
+        : [
+            sl.duration ? h('div', { class: 'duration sleep-duration' }, hIn, h('span', { class: 'unit' }, 'h'), mIn, h('span', { class: 'unit' }, 'min')) : '',
+            sl.quality !== 'none' ? qWrap : '',
+          ],
+      qLabel,
     ],
   });
 
@@ -455,14 +470,13 @@ export default function home(root, dateParam) {
   const nutFields = nutritionFields(nut);
   const NUT_FIELDS = { kcal: ['Calories', 'kcal', 2500], prot: ['Protéines', 'g', 150], carbs: ['Glucides', 'g', 250], fat: ['Lipides', 'g', 70] };
   let foodQ = d0.foodQ ?? null;
-  const foodWrap = h('div', { class: 'moods food-q', role: 'radiogroup', 'aria-label': 'Qualité des repas' });
-  const foodLabel = h('div', { class: 'rb-hint' });
+  const foodWrap = h('div', { class: 'quality food-q', role: 'radiogroup', 'aria-label': 'Qualité des repas sur 5' });
+  const foodLabel = h('div', { class: 'rb-hint' }, FOOD_QUALITY_HINT);
   const renderFood = () => {
-    foodLabel.textContent = foodQ ? FOOD_QUALITY[foodQ].label : 'Comment as-tu mangé aujourd’hui ?';
     foodWrap.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', {
-      class: `mood ${n === foodQ ? 'sel' : ''}`, role: 'radio', 'aria-checked': String(n === foodQ), 'aria-label': FOOD_QUALITY[n].label,
+      class: `q-dot ${foodQ && n <= foodQ ? 'on' : ''} ${n === foodQ ? 'sel' : ''}`, role: 'radio', 'aria-checked': String(n === foodQ), 'aria-label': `${n} sur 5`,
       onClick: () => { foodQ = foodQ === n ? null : n; renderFood(); haptic(); saveNow('foodQ', foodQ); },
-    }, FOOD_QUALITY[n].emoji)));
+    }, n)));
   };
   renderFood();
   const ateBtn = h('button', { class: 'nut-check' });
@@ -478,7 +492,7 @@ export default function home(root, dateParam) {
     id: 'nutrition', color: 'var(--c-kcal)', iconName: 'flame', title: 'Nutrition', chartTo: nut.mode === 'check' ? null : '/metric/nutrition',
     summary: () => {
       const d = day();
-      if (nut.mode === 'quality') return d.foodQ ? `${FOOD_QUALITY[d.foodQ].emoji} ${FOOD_QUALITY[d.foodQ].label}` : null;
+      if (nut.mode === 'quality') return d.foodQ ? `${d.foodQ}/5` : null;
       if (nut.mode === 'check') return d.ateWell ? 'Fait' : null;
       const parts = nutFields.filter((f) => d[f] != null).map((f) => (f === 'kcal' ? `${fmtNum(d.kcal)} kcal` : `${fmtNum(d[f])} g`));
       return parts.length ? parts.join(' · ') : null;
@@ -653,7 +667,7 @@ export default function home(root, dateParam) {
   for (const id of widgets) if (builders[id]) page.append(builders[id]());
   // « + » sous le dernier widget : créer un widget ou en ajouter un prêt à l'emploi
   page.append(h('div', { class: 'home-edit-row' }, editBtn,
-    h('button', { class: 'add-widget', onClick: () => navigate('/widgets/new') }, icon('plus', 20), 'Ajouter')), planet);
+    h('button', { class: 'add-widget', onClick: () => navigate('/widgets/new') }, icon('plus', 20), 'Ajouter')));
   setEditing(editing);
 
 
@@ -686,7 +700,7 @@ export default function home(root, dateParam) {
   }).catch(() => {});
 
   refresh();
-  root.append(h('div', { class: 'home-bg', 'aria-hidden': 'true' }), h('div', { class: 'view has-cta' }, header, page), dock);
+  root.append(h('div', { class: 'home-bg', 'aria-hidden': 'true' }), planet, h('div', { class: 'view has-cta home-view' }, header, page), dock);
 
   // Gouttes reçues de tes amis depuis la dernière ouverture
   if (isToday && state.meta.onboarded) {

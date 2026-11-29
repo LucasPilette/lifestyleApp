@@ -30,13 +30,31 @@ export const WIDGET_IDS = Object.keys(WIDGETS);
  */
 export const NUTRITION_MODES = {
   kcal: { label: 'Calories', sub: 'Le total de la journée, avec ou sans macronutriments' },
-  quality: { label: 'Qualité des repas', sub: 'Une note de 1 à 5 : as-tu bien mangé ?' },
+  quality: { label: 'Qualité des repas', sub: 'Une note de 1 à 5, sans jugement' },
   check: { label: 'Oui / non', sub: 'Juste : ai-je bien mangé aujourd’hui ?' },
 };
 export const MACROS = { prot: 'Protéines', carbs: 'Glucides', fat: 'Lipides' };
-export const FOOD_QUALITY = [null,
-  { emoji: '🍔', label: 'Pas terrible' }, { emoji: '🍕', label: 'Bof' }, { emoji: '😐', label: 'Correct' },
-  { emoji: '🥗', label: 'Bien' }, { emoji: '🥦', label: 'Très bien' }];
+/** Qualité des repas : une note en chiffres (pas d'émoji, pour ne pas culpabiliser). */
+export const FOOD_QUALITY_HINT = 'De 1 (peu équilibré) à 5 (très équilibré)';
+
+/**
+ * Sommeil personnalisable (settings.sleep = { duration, quality }) : durée de la nuit (oui / non) et qualité
+ * ('emoji' comme l'humeur, 'number' de 1 à 5, ou 'none'). Au moins l'une des deux. Défaut : durée + émojis.
+ */
+export const SLEEP_QUALITY_MODES = [['emoji', 'Émojis'], ['number', 'Chiffres'], ['none', 'Aucune']];
+export const SLEEP_EMOJIS = [null, '😫', '🥱', '😐', '🙂', '😌'];
+
+export function sleepMode(settings = {}) {
+  const s = settings.sleep || {};
+  const quality = ['emoji', 'number', 'none'].includes(s.quality) ? s.quality : 'emoji';
+  const duration = s.duration !== false || quality === 'none';
+  return { duration, quality };
+}
+
+/** Champs du journal à remplir pour que le sommeil soit « fait ». */
+export function sleepFields(s = { duration: true, quality: 'emoji' }) {
+  return [...(s.duration ? ['sleepMin'] : []), ...(s.quality !== 'none' ? ['sleepQ'] : [])];
+}
 
 /** Réglage nutrition effectif : { mode, macros }. */
 export function nutritionMode(settings = {}) {
@@ -217,7 +235,11 @@ export function flameRules(settings = {}) {
     items: flame.filter((w) => !WIDGETS[w]?.weekly),
     weekly: flame.includes('training'),
     // + les champs qui rendent la nutrition « faite » (selon sa personnalisation)
-    custom: { ...Object.fromEntries(customWidgets.map((c) => [c.id, c])), __nutrition: nutritionFields(nutritionMode(settings)) },
+    custom: {
+      ...Object.fromEntries(customWidgets.map((c) => [c.id, c])),
+      __nutrition: nutritionFields(nutritionMode(settings)),
+      __sleep: sleepFields(sleepMode(settings)),
+    },
   };
 }
 

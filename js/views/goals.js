@@ -5,7 +5,7 @@
 import { h, icon } from '../core/dom.js';
 import { state, doneSessions, updateSettings } from '../core/store.js';
 import { evaluateGoal, goalDef, addableGoals } from '../core/goals.js';
-import { cleanWidgets, nutritionMode } from '../core/prefs.js';
+import { cleanWidgets, nutritionMode, sleepMode } from '../core/prefs.js';
 import { todayKey, formatShort, agoLabel } from '../core/date.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, toast, sheet } from '../core/ui.js';
@@ -76,7 +76,7 @@ export default function goalsView(root) {
     const list = goalList();
     const custom = state.settings.customWidgets || [];
     const widgets = cleanWidgets(state.settings.widgets, custom);
-    const options = addableGoals(widgets, custom, nutritionMode(state.settings)).filter((g) => !list.includes(g.key) || state.settings.objectives?.[g.key]?.target == null);
+    const options = addableGoals(widgets, custom, nutritionMode(state.settings), sleepMode(state.settings)).filter((g) => !list.includes(g.key) || state.settings.objectives?.[g.key]?.target == null);
     sheet((close) => {
       const items = [];
       let lastGroup = null;

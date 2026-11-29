@@ -13,7 +13,7 @@
 
 import { addDays, dateKey } from './date.js';
 import { avgBetween, dayChecklist } from './metrics.js';
-import { WIDGETS, customDone, cleanWidgets, nutritionMode } from './prefs.js';
+import { WIDGETS, customDone, cleanWidgets, nutritionMode, sleepMode } from './prefs.js';
 import { exerciseHistory, e1rm } from './training.js';
 import { fmtNum, fmtSleep, fmtKg } from './format.js';
 
@@ -45,7 +45,9 @@ export function widgetTargets(settings = {}) {
     if (w === 'weight') {
       const o = settings.objectives?.weight;
       if (o?.target != null) out.set('weight', { target: o.target, dir: o.dir || 'min' });
-    } else if (w === 'sleep') add('sleep', g.sleepMin, 'min');
+    } else if (w === 'sleep') {
+      if (sleepMode(settings).duration) add('sleep', g.sleepMin, 'min');
+    }
     else if (w === 'nutrition') {
       // Selon la personnalisation : calories et macros choisies (rien pour « qualité » ou « oui / non »).
       const n = nutritionMode(settings);
@@ -220,11 +222,12 @@ const unknownDef = (key) => ({ kind: 'unknown', label: key, short: key, icon: 'f
  * Objectifs proposés à l'ajout, d'après les widgets affichés (la force se choisit via la liste d'exercices).
  * @returns {{ key: string, group: string }[]}
  */
-export function addableGoals(widgets = [], customWidgets = [], nutrition = { mode: 'kcal', macros: ['prot'] }) {
+export function addableGoals(widgets = [], customWidgets = [], nutrition = { mode: 'kcal', macros: ['prot'] }, sleep = { duration: true, quality: 'emoji' }) {
   const has = (w) => widgets.includes(w);
   const out = [];
   if (has('weight')) out.push({ key: 'weight', group: 'Corps' });
-  if (has('sleep')) out.push({ key: 'sleep', group: 'Sommeil' }, { key: 'avg:sleepQ', group: 'Sommeil' });
+  if (has('sleep') && sleep.duration) out.push({ key: 'sleep', group: 'Sommeil' });
+  if (has('sleep') && sleep.quality !== 'none') out.push({ key: 'avg:sleepQ', group: 'Sommeil' });
   if (has('nutrition') && nutrition.mode === 'kcal') out.push({ key: 'kcal', group: 'Nutrition' }, ...nutrition.macros.map((m) => ({ key: `avg:${m}`, group: 'Nutrition' })));
   if (has('nutrition') && nutrition.mode === 'quality') out.push({ key: 'avg:foodQ', group: 'Nutrition' });
   if (has('steps')) out.push({ key: 'avg:steps', group: 'Activité' });

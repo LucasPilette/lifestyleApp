@@ -7,8 +7,8 @@ import { clone, mergeDeep, uid } from './util.js';
 import { normalizeWarmups, createSession } from './training.js';
 import { dateKey, parseKey, todayKey } from './date.js';
 import { DEFAULT_OBJECTIVES, DEFAULT_GOAL_LIST, LEGACY_GOAL_LIST, LEGACY_OBJECTIVES, bestBenchLift, goalsFromWidgets, followWidgetTargets } from './goals.js';
-import { DEFAULT_WIDGETS, DEFAULT_FLAME, nutritionMode, nutritionFields } from './prefs.js';
-import { NUTRITION_DEFAULT } from './metrics.js';
+import { DEFAULT_WIDGETS, DEFAULT_FLAME, nutritionMode, nutritionFields, sleepMode, sleepFields } from './prefs.js';
+import { NUTRITION_DEFAULT, SLEEP_DEFAULT } from './metrics.js';
 
 export const DAY_FIELDS = ['sleepMin', 'sleepQ', 'kcal', 'prot', 'carbs', 'fat', 'foodQ', 'ateWell', 'steps', 'weight', 'mood', 'moodNote', 'habits', 'habitsTotal', 'custom'];
 
@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = {
   goalList: DEFAULT_GOAL_LIST, // objectifs affichés, dans l'ordre
   goals: { sleepMin: 480, kcal: 2600, prot: 150, carbs: null, fat: null, steps: 10000, minSessions: 3 }, // minSessions : minimum hebdo pour arroser la graine
   nutrition: null, // { mode: 'kcal' | 'quality' | 'check', macros: ['prot', 'carbs', 'fat'] } ; null = calories + protéines
+  sleep: null, // { duration: bool, quality: 'emoji' | 'number' | 'none' } ; null = durée + qualité en émojis
   bodyweight: null, // kg, utilisé pour les exercices au poids du corps / lestés
   sound: true,
   countdown: true, // bips à 3-2-1 secondes
@@ -175,9 +176,10 @@ export async function isStoragePersisted() {
 }
 
 // --- Réglages ------------------------------------------------------------
-/** Ce qui rend la nutrition « faite », pour tous les calculs qui ne le précisent pas. */
+/** Ce qui rend la nutrition et le sommeil « faits », pour tous les calculs qui ne le précisent pas. */
 function syncNutrition() {
   NUTRITION_DEFAULT.fields = nutritionFields(nutritionMode(state.settings));
+  SLEEP_DEFAULT.fields = sleepFields(sleepMode(state.settings));
 }
 
 export function updateSettings(patch) {
@@ -188,7 +190,7 @@ export function updateSettings(patch) {
     const follow = followWidgetTargets(prev, state.settings);
     if (follow) state.settings = mergeDeep(state.settings, follow);
   }
-  if (patch.nutrition !== undefined) syncNutrition();
+  if (patch.nutrition !== undefined || patch.sleep !== undefined) syncNutrition();
   persist(db.kvSet('settings', state.settings));
   emit('settings');
 }

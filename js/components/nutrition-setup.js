@@ -5,7 +5,7 @@
 import { h, icon, numInput } from '../core/dom.js';
 import { sheet } from '../core/ui.js';
 import { state, updateSettings } from '../core/store.js';
-import { NUTRITION_MODES, MACROS, FOOD_QUALITY, nutritionMode } from '../core/prefs.js';
+import { NUTRITION_MODES, MACROS, nutritionMode } from '../core/prefs.js';
 import { parseNum } from '../core/format.js';
 import { haptic } from '../core/feedback.js';
 
@@ -26,7 +26,7 @@ export function nutritionPicker({ value, onChange }) {
           class: `nut-mode ${cur.mode === id ? 'sel' : ''}`, role: 'radio', 'aria-checked': String(cur.mode === id),
           onClick: () => { cur = { mode: id, macros: id === 'kcal' ? (cur.macros.length || cur.mode === 'kcal' ? cur.macros : ['prot']) : [] }; haptic(); draw(); onChange(cur); },
         },
-          h('span', { class: 'nut-mode-ic' }, id === 'kcal' ? '🔥' : id === 'quality' ? FOOD_QUALITY[4].emoji : '✅'),
+          h('span', { class: 'nut-mode-ic' }, id === 'kcal' ? '🔥' : id === 'quality' ? '🔢' : '✅'),
           h('span', { class: 'nut-mode-txt' }, h('b', null, m.label), h('span', null, m.sub))))),
       cur.mode === 'kcal'
         ? h('div', { class: 'nut-macros' },

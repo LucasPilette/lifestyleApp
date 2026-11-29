@@ -18,6 +18,9 @@ prénom, code ami, messages, et — si l'utilisateur l'active — humeur du jour
   et des modèles prêts à l'emploi : **Traitement** 💊 (une liste, un élément par médicament ou par prise), Eau, Méditation,
   Lecture. « Modifier » sous les objectifs : retirer, réordonner, choisir ce qui arrose la graine 💧 ; « Ajouter » :
   un objectif tout prêt ou le sien (liste à cocher, oui / non, émoji, chiffre, texte).
+- **Sommeil personnalisable** : durée et / ou qualité, en émojis (comme l'humeur) ou en chiffres. Dans « Modifier »,
+  le bouton de réglages de chaque objectif (sommeil, nutrition, pas, séances, routines, objectifs perso) change sa façon
+  de se noter. La qualité des repas se note en chiffres (sans émoji).
 - **Nutrition personnalisable** (à l'ajout, dans l'onboarding ou « Personnaliser ») : calories avec ou sans
   protéines, glucides, lipides au choix ; qualité des repas (note de 1 à 5) ; ou simple oui / non.
 - **Goutte reçue** : un écran avec la goutte qui tombe sur sa plante et « Dire merci » ; aperçu de ce que reçoit

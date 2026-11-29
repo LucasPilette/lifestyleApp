@@ -8,7 +8,7 @@ import { METRICS } from './metrics.js';
 import { stageOf, STAGES, daysLabel } from './growth.js';
 import { sessionRecords, sessionStats, setsSummary } from './training.js';
 import { MOODS } from './metrics.js';
-import { WIDGETS, customSummary, FOOD_QUALITY } from './prefs.js';
+import { WIDGETS, customSummary, SLEEP_EMOJIS } from './prefs.js';
 
 const COLOR_RE = /^(#[0-9a-f]{3,8}|var\(--[a-z0-9-]+\))$/i;
 const clip = (s, n) => String(s ?? '').slice(0, n);
@@ -292,13 +292,14 @@ export function dayCards(day = {}, widgets = [], customs = []) {
   for (const id of widgets) {
     const c = WIDGETS[id]?.color || '';
     if (id === 'sleep' && day.sleepMin != null) out.push(card('stat', '😴', 'Ma nuit', fmtSleep(day.sleepMin), day.sleepQ ? `qualité ${day.sleepQ}/5` : '', c));
+    else if (id === 'sleep' && day.sleepQ) out.push(card('stat', SLEEP_EMOJIS[day.sleepQ] || '😴', 'Ma nuit', `qualité ${day.sleepQ}/5`, '', c));
     else if (id === 'mood' && day.mood) out.push(card('stat', MOODS[day.mood].emoji, 'Mon humeur', MOODS[day.mood].label, '', c));
     else if (id === 'weight' && day.weight != null) out.push(card('stat', '⚖️', 'Ma pesée', `${fmtNum(day.weight, 1)} kg`, '', c));
     else if (id === 'nutrition' && (day.kcal != null || day.prot != null || day.carbs != null || day.fat != null)) {
       const macros = [[day.prot, 'protéines'], [day.carbs, 'glucides'], [day.fat, 'lipides']].filter(([v]) => v != null).map(([v, l]) => `${fmtNum(v)} g de ${l}`);
       out.push(card('stat', '🍽️', 'Ma nutrition', [day.kcal != null ? `${fmtNum(day.kcal)} kcal` : '', ...macros].filter(Boolean).join(' · '), '', c));
     } else if (id === 'nutrition' && day.foodQ) {
-      out.push(card('stat', FOOD_QUALITY[day.foodQ].emoji, 'Mes repas', FOOD_QUALITY[day.foodQ].label, `${day.foodQ}/5`, c));
+      out.push(card('stat', '🍽️', 'Mes repas', `${day.foodQ}/5`, '', c));
     } else if (id === 'nutrition' && day.ateWell) {
       out.push(card('stat', '🥗', 'Mes repas', 'J’ai bien mangé aujourd’hui', '', c));
     } else if (id === 'steps' && day.steps != null) out.push(card('stat', '👟', 'Mes pas', `${fmtNum(day.steps)} pas`, '', c));

@@ -7,12 +7,13 @@ import { h, icon } from '../core/dom.js';
 import { state, updateSettings, markOnboarded, updateMeta } from '../core/store.js';
 import { navigate } from '../core/router.js';
 import { toast, toggle } from '../core/ui.js';
-import { WIDGETS, WIDGET_IDS, INTERESTS, PRESETS, PRESET_IDS, presetWidget, cleanWidgets, focusForWidgets, defaultFlameFor, nutritionMode, objectivesForInterests, MAX_INTERESTS } from '../core/prefs.js';
+import { WIDGETS, WIDGET_IDS, INTERESTS, PRESETS, PRESET_IDS, presetWidget, cleanWidgets, focusForWidgets, defaultFlameFor, nutritionMode, sleepMode, objectivesForInterests, MAX_INTERESTS } from '../core/prefs.js';
 import { applyTheme } from '../core/theme.js';
 import { goalsFromWidgets } from '../core/goals.js';
 import { uid } from '../core/util.js';
 import { themePicker, habitsEditor, notificationToggle } from '../components/prefs-ui.js';
 import { nutritionPicker } from '../components/nutrition-setup.js';
+import { sleepPicker } from '../components/objective-settings.js';
 import { isConfigured, ensureProfile, setAvatar, ping } from '../core/social.js';
 import { linkEmail, confirmEmail, authMessage } from '../core/supabase.js';
 import { account, uploadBackup } from '../core/cloud.js';
@@ -41,6 +42,7 @@ export default function welcomeView(root) {
     presets: prefill ? PRESET_IDS.filter((k) => customs.some((c) => c.preset === k && shown.includes(c.id))) : [],
     habits: [...(st.habits || [])],
     nutrition: nutritionMode(st),
+    sleep: sleepMode(st),
     treatments: customs.find((c) => c.preset === 'treatment')?.items || [{ id: uid(), name: 'Mon traitement' }],
     notifications: !!st.notifications?.enabled,
     avatar: st.avatar || null,
@@ -193,6 +195,8 @@ export default function welcomeView(root) {
         ? habitsEditor({ value: d.habits, onChange: (v) => { d.habits = v; } })
         : on && w === 'nutrition'
           ? nutritionPicker({ value: d.nutrition, onChange: (v) => { d.nutrition = v; } })
+          : on && w === 'sleep'
+            ? sleepPicker({ value: d.sleep, onChange: (v) => { d.sleep = v; } })
         : on && p === 'treatment'
           ? habitsEditor({ value: d.treatments, placeholder: 'Ajouter un traitement', suggestions: false, empty: 'Ajoute au moins un traitement.', onChange: (v) => { d.treatments = v; } })
           : null;
@@ -327,6 +331,7 @@ export default function welcomeView(root) {
       flame,
       habits: d.habits,
       nutrition: d.nutrition,
+      sleep: d.sleep,
       notifications: { enabled: d.notifications },
       shareActivity: d.share,
       // Nouveau compte : des cibles simples par défaut (modifiables dans les paramètres)
