@@ -66,6 +66,9 @@ export function successSound() {
 // --- Vibrations ----------------------------------------------------------
 // iOS ne supporte pas navigator.vibrate ; depuis iOS 18, basculer un <input switch>
 // déclenche un retour haptique (uniquement pendant un geste utilisateur).
+// La case ne doit pas être en display:none : iOS fait défiler la page jusqu'au champ qui prend le focus
+// (après coup, côté système) et, pour une case sans position, renvoyait la page tout en haut à chaque
+// retour haptique (séries validées en séance…). Elle est donc rendue, invisible, fixée au milieu de l'écran.
 let hapticLabel = null;
 
 export function haptic(pattern = 12) {
@@ -80,21 +83,37 @@ export function haptic(pattern = 12) {
       input.type = 'checkbox';
       input.setAttribute('switch', '');
       input.id = 'haptic-switch';
+      input.tabIndex = -1;
       hapticLabel = document.createElement('label');
       hapticLabel.htmlFor = 'haptic-switch';
-      hapticLabel.style.display = 'none';
       hapticLabel.setAttribute('aria-hidden', 'true');
-      input.tabIndex = -1;
+      hapticLabel.style.cssText = 'position:fixed;left:0;top:50%;width:1px;height:1px;overflow:hidden;opacity:0;'
+        + 'pointer-events:none;z-index:-1;clip-path:inset(50%)';
       hapticLabel.append(input);
       document.body.append(hapticLabel);
     }
-    // Le clic sur la case ne doit jamais faire défiler la page (iOS peut vouloir « révéler » la case).
     const y = window.scrollY;
     hapticLabel.click();
     if (window.scrollY !== y) window.scrollTo(0, y);
+    holdScroll(y);
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * Filet de sécurité : pendant un court instant, un saut tout en haut de la page qui ne vient pas
+ * de l'utilisateur (iOS qui « révèle » un champ, clavier qui se ferme…) est annulé.
+ */
+export function holdScroll(y = window.scrollY, ms = 800) {
+  if (y < 80) return;
+  const until = performance.now() + ms;
+  const onScroll = () => {
+    if (performance.now() > until) return window.removeEventListener('scroll', onScroll);
+    if (window.scrollY < 10) window.scrollTo(0, y);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  setTimeout(() => window.removeEventListener('scroll', onScroll), ms + 50);
 }
 
 // --- Écran allumé --------------------------------------------------------

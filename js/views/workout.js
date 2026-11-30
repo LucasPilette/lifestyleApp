@@ -6,7 +6,7 @@ import { nextPending, restAfter, sessionProgress, pruneSession } from '../core/t
 import { fmtClock, fmtKg } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { actionSheet, confirmSheet, promptSheet, toast } from '../core/ui.js';
-import { keepAwake, restDoneSound, countdownBeep, successSound, haptic, unlockAudio } from '../core/feedback.js';
+import { keepAwake, restDoneSound, countdownBeep, successSound, haptic, unlockAudio, holdScroll } from '../core/feedback.js';
 import { debounce } from '../core/util.js';
 import { createSessionEditor } from '../components/session-editor.js';
 import { helpOnce } from '../components/tour.js';
@@ -133,6 +133,7 @@ export default function workoutView(root) {
     // Défilement de la page uniquement (pas de scrollIntoView : sur iOS, il fait aussi défiler les cartes
     // en overflow:hidden et peut renvoyer la page en haut).
     const y0 = window.scrollY;
+    holdScroll(y0);
     requestAnimationFrame(() => {
       // Si quelque chose a fait remonter la page entre-temps (clavier iOS qui se ferme…), on revient d'abord.
       if (window.scrollY < y0 - 40) window.scrollTo(0, y0);

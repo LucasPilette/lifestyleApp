@@ -2403,9 +2403,10 @@ body::before {
 .feed-comment-bar { display: flex; gap: 8px; align-items: center; position: sticky; bottom: 0; padding-top: 4px; background: inherit; }
 .feed-comment-bar .text-input { flex: 1; min-width: 0; }
 
-/* Onglets du feed et notifications (réactions, commentaires, publications des amis) */
-.feed-tabs .seg { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.seg-badge { min-width: 18px; height: 18px; font-size: 10.5px; padding: 0 5px; }
+/* Notifications du feed (cloche en haut, à gauche du +) : réactions, commentaires, publications des amis */
+.feed-view .topbar { grid-template-columns: 88px 1fr 88px; }
+.feed-bell { position: relative; }
+.icon-badge { position: absolute; top: 3px; right: 1px; min-width: 18px; height: 18px; font-size: 10.5px; padding: 0 5px; pointer-events: none; }
 .feed-notifs { display: flex; flex-direction: column; gap: 8px; }
 .feed-notif-section { font-size: 13px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; margin: 6px 4px 0; }
 .feed-notif-list { padding: 4px 0; display: flex; flex-direction: column; }
