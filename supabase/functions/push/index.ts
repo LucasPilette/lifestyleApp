@@ -5,6 +5,7 @@
 //           'message' | 'friend_request' | 'friend_accept' (to = id de l'ami)
 //           'mood' | 'perfect' (à tous les amis, si l'utilisateur partage son activité)
 //           'drop' (to = ami ou membre d'un groupe : goutte d'encouragement)
+//           'post' (à tous les amis), 'react' | 'comment' (à l'auteur de la publication) : feed
 // Appelée aussi toutes les 15 min par la tâche planifiée « eclipse-rappels » (en-tête x-cron-secret) :
 // rappels du soir pour les journées pas encore complètes, et bilan de la semaine le dimanche à 19 h.
 // Le serveur décide seul des destinataires et du texte (fonction SQL push_targets) : l'app ne peut

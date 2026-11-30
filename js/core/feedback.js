@@ -83,10 +83,15 @@ export function haptic(pattern = 12) {
       hapticLabel = document.createElement('label');
       hapticLabel.htmlFor = 'haptic-switch';
       hapticLabel.style.display = 'none';
+      hapticLabel.setAttribute('aria-hidden', 'true');
+      input.tabIndex = -1;
       hapticLabel.append(input);
       document.body.append(hapticLabel);
     }
+    // Le clic sur la case ne doit jamais faire défiler la page (iOS peut vouloir « révéler » la case).
+    const y = window.scrollY;
     hapticLabel.click();
+    if (window.scrollY !== y) window.scrollTo(0, y);
   } catch {
     /* ignore */
   }

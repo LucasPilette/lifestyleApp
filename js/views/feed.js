@@ -1,10 +1,11 @@
 // Feed : ce que tes amis et toi avez partagé (plante, bilan, séance, record, graphique, ou un simple message),
 // avec réactions et commentaires. On y publie depuis le bouton « Publier » ou depuis « Partager avec… » → Mon feed.
+// Onglet Notifications : réactions et commentaires reçus, réponses, publications des amis (#/feed/notifs).
 
 import { h, icon } from '../core/dom.js';
 import { state } from '../core/store.js';
 import { back } from '../core/router.js';
-import { pageHeader, toast, sheet, actionSheet, confirmSheet } from '../core/ui.js';
+import { pageHeader, toast, sheet, actionSheet, confirmSheet, segmented } from '../core/ui.js';
 import { dateKey, todayKey, formatShort, formatTime } from '../core/date.js';
 import { renderCard, openShareSheet } from '../components/share-sheet.js';
 import { cardFallback, cleanCard } from '../core/share.js';
@@ -112,10 +113,14 @@ function openComments(post, { onCount } = {}) {
   }, { title: 'Commentaires', cls: 'feed-comments-sheet' });
 }
 
-export default function feedView(root) {
+export default function feedView(root, initialTab = 'posts') {
   const content = h('div', { class: 'feed-list' }, h('div', { class: 'empty faint' }, 'Chargement…'));
+  const notifsEl = h('div', { class: 'feed-notifs' }, h('div', { class: 'empty faint' }, 'Chargement…'));
   let posts = [];
   let me = null;
+  let tab = initialTab === 'notifs' && social.isConfigured() ? 'notifs' : 'posts';
+  let activity = null; // null : pas encore chargée
+  let seenBefore = social.feedSeenAt(); // déjà vu à l'ouverture de l'onglet (le reste est surligné)
 
   function reactionBar(p) {
     const counts = new Map();
@@ -152,7 +157,7 @@ export default function feedView(root) {
     const mine = p.author === me;
     const card = p.payload ? cleanCard(p.payload) : null;
     const caption = card && p.body === cardFallback(card) ? '' : p.body;
-    return h('article', { class: 'card feed-post' },
+    return h('article', { class: 'card feed-post', 'data-post': p.id },
       h('div', { class: 'feed-head' },
         h('button', { class: 'feed-author', 'aria-label': mine ? 'Aperçu de ton profil' : `Profil de ${p.name || 'ton ami'}`, onClick: () => openAuthor(p) },
           avatarEl({ name: p.name, url: p.avatar_url }),
@@ -187,6 +192,114 @@ export default function feedView(root) {
     });
   }
 
+  // --- Notifications -------------------------------------------------------------------
+  const tabBadge = h('span', { class: 'badge seg-badge hidden' });
+  const tabsBox = h('div', { class: 'feed-tabs' });
+  function setTabs() {
+    tabsBox.replaceChildren(segmented([['posts', 'Publications'], ['notifs', ['Notifications', tabBadge]]], tab, (t) => {
+      tab = t;
+      showTab();
+    }));
+  }
+  setTabs();
+
+  function updateTabBadge() {
+    const seen = social.feedSeenAt();
+    const n = tab === 'notifs' || !activity ? 0 : activity.filter((x) => social.isUnseen(x, seen)).length;
+    tabBadge.textContent = n > 99 ? '99+' : String(n);
+    tabBadge.classList.toggle('hidden', !n);
+  }
+
+  function showTab() {
+    content.classList.toggle('hidden', tab !== 'posts');
+    notifsEl.classList.toggle('hidden', tab !== 'notifs');
+    if (tab === 'notifs') {
+      seenBefore = social.feedSeenAt();
+      renderNotifs();
+      if (activity) social.markFeedSeen();
+    }
+    updateTabBadge();
+  }
+
+  const quote = (t) => (t ? ` : « ${t.length > 60 ? `${t.slice(0, 60).trimEnd()}…` : t} »` : '');
+
+  function notifText(n) {
+    const who = h('b', null, n.name || 'Un ami');
+    if (n.kind === 'react') return [who, ` a réagi ${n.emoji || ''} à ta publication`, h('span', { class: 'faint' }, quote(n.post_body))];
+    if (n.kind === 'comment') return [who, ' a commenté ta publication : ', h('span', { class: 'feed-notif-quote' }, n.body || '')];
+    if (n.kind === 'reply') return [who, ' a aussi commenté : ', h('span', { class: 'feed-notif-quote' }, n.body || '')];
+    return [who, ' a publié', h('span', { class: 'faint' }, quote(n.post_body))];
+  }
+
+  function notifRow(n) {
+    const unseen = new Date(n.at).getTime() > seenBefore;
+    return h('div', { class: `feed-notif ${unseen ? 'unseen' : ''}` },
+      h('button', { class: 'feed-notif-av', 'aria-label': `Profil de ${n.name || 'ton ami'}`, onClick: () => openAuthor({ author: n.actor, name: n.name, avatar_url: n.avatar_url }) },
+        avatarEl({ name: n.name, url: n.avatar_url })),
+      h('button', { class: 'feed-notif-main', onClick: () => openNotif(n) },
+        h('span', { class: 'feed-notif-txt' }, notifText(n)),
+        h('span', { class: 'feed-notif-when' }, when(n.at))),
+      h('span', { class: 'feed-notif-kind', 'aria-hidden': 'true' },
+        n.kind === 'react' ? n.emoji || '❤️' : n.kind === 'post' ? icon('feed', 18) : icon('message', 18)));
+  }
+
+  function renderNotifs() {
+    if (!activity) return;
+    if (!activity.length) {
+      notifsEl.replaceChildren(h('div', { class: 'empty feed-empty' }, icon('bell'),
+        h('p', null, 'Rien pour l’instant. Les réactions et commentaires sur tes publications, et ce que publient tes amis, apparaîtront ici.')));
+      return;
+    }
+    const fresh = activity.filter((n) => new Date(n.at).getTime() > seenBefore);
+    const older = activity.filter((n) => new Date(n.at).getTime() <= seenBefore);
+    notifsEl.replaceChildren(
+      fresh.length ? h('h3', { class: 'feed-notif-section' }, 'Nouveau') : '',
+      fresh.length ? h('div', { class: 'card feed-notif-list' }, fresh.map(notifRow)) : '',
+      older.length ? h('h3', { class: 'feed-notif-section' }, fresh.length ? 'Plus tôt' : 'Récemment') : '',
+      older.length ? h('div', { class: 'card feed-notif-list' }, older.map(notifRow)) : '');
+  }
+
+  /** Toucher une notification : les commentaires de la publication, ou la publication dans le fil. */
+  function openNotif(n) {
+    if (n.kind === 'comment' || n.kind === 'reply') {
+      const p = posts.find((x) => x.id === n.post_id);
+      openComments(p || { id: n.post_id, author: n.post_author }, {
+        onCount: (c) => {
+          if (!p) return;
+          p.comments = c;
+          render();
+        },
+      });
+      return;
+    }
+    const el = content.querySelector(`[data-post="${n.post_id}"]`);
+    if (!el) return toast('Cette publication n’est plus dans le fil (supprimée ?)');
+    tab = 'posts';
+    setTabs();
+    showTab();
+    requestAnimationFrame(() => {
+      const topbar = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
+      window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - topbar - 12), behavior: 'smooth' });
+      el.classList.remove('flash-post');
+      void el.offsetWidth;
+      el.classList.add('flash-post');
+    });
+  }
+
+  async function loadActivity() {
+    try {
+      activity = await social.feedActivity({ fresh: true });
+    } catch (e) {
+      if (!activity) notifsEl.replaceChildren(errorBox(e, loadActivity));
+      return;
+    }
+    if (tab === 'notifs') {
+      renderNotifs();
+      social.markFeedSeen();
+    }
+    updateTabBadge();
+  }
+
   function render() {
     if (!posts.length) {
       content.replaceChildren(h('div', { class: 'empty feed-empty' }, icon('feed'),
@@ -211,13 +324,19 @@ export default function feedView(root) {
     }
   }
 
-  const onVis = () => document.visibilityState === 'visible' && load();
+  const onVis = () => {
+    if (document.visibilityState !== 'visible') return;
+    load();
+    loadActivity();
+  };
   document.addEventListener('visibilitychange', onVis);
   load();
+  if (social.isConfigured()) loadActivity();
+  showTab();
 
   root.append(h('div', { class: 'view' },
     pageHeader({ title: 'Feed', onBack: () => back('/'), actions: [h('button', { class: 'icon-btn', 'aria-label': 'Publier', onClick: () => openComposer({ onPosted: load }) }, icon('plus', 22))] }),
-    h('div', { class: 'page feed-page' }, content)));
+    h('div', { class: 'page feed-page' }, social.isConfigured() ? tabsBox : '', content, notifsEl)));
   if (state.settings.friendCode) {
     helpOnce('feed', { title: 'Le feed', iconName: 'feed', text: ['Ici, ce que tes amis partagent : leur plante, leur bilan de la semaine, une séance, un record…', 'Réagis avec un émoji ou commente. Pour publier : le bouton +, ou « Mon feed » quand tu partages une carte.'] });
   }

@@ -30,10 +30,16 @@ export function createSessionEditor({ session, mode = 'live', onChange, onSetDon
 
   function render() {
     const next = live ? nextPending(session) : null;
+    // Reconstruire la liste ne doit jamais faire bouger la page. Sur iPhone, retirer du DOM le champ qui a
+    // le focus (clavier ouvert) ferme le clavier en ramenant la page en haut : on le quitte proprement avant.
+    const y = window.scrollY;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && el.contains(focused)) focused.blur();
     el.replaceChildren(...session.blocks.map((b, bi) => blockCard(b, bi, next)));
     if (!session.blocks.length) {
       el.append(h('div', { class: 'empty' }, icon('dumbbell'), 'Ajoute un premier exercice pour commencer.'));
     }
+    if (window.scrollY !== y) window.scrollTo(0, y);
   }
 
   function blockCard(block, bi, next) {

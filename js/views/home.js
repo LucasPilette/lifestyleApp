@@ -22,7 +22,7 @@ import { openNutritionSetup } from '../components/nutrition-setup.js';
 import { allWidgets, cleanWidgets, flameRules, toggleHabit, habitsComplete, reconcileHabits, CUSTOM_KINDS, customDone, customSummary, toggleCustomItem, nutritionMode, nutritionFields, FOOD_QUALITY_HINT, sleepMode, sleepFields, SLEEP_EMOJIS } from '../core/prefs.js';
 import { openObjectiveSettings, hasObjectiveSettings } from '../components/objective-settings.js';
 import { startTour } from '../components/tour.js';
-import { inboxCount, takeDrops } from '../core/social.js';
+import { inboxCount, feedUnseenCount, takeDrops } from '../core/social.js';
 import { openDropReceived } from '../components/friend-profile.js';
 import { habitsEditor } from '../components/prefs-ui.js';
 import { haptic } from '../core/feedback.js';
@@ -676,6 +676,7 @@ export default function home(root, dateParam) {
   const showTrain = hasTraining || !!active;
   const trainSub = h('span', { class: 'dock-sub tnum' });
   const inbox = h('span', { class: 'badge dock-badge hidden' });
+  const feedBadge = h('span', { class: 'badge dock-badge hidden' });
   const dock = h('nav', { class: `dock ${showTrain ? 'with-main' : ''}`, 'aria-label': 'Raccourcis' },
     h('button', { class: 'dock-btn chat', onClick: () => navigate('/friends') },
       h('span', { class: 'dock-ic' }, icon('message', 22), inbox), h('span', { class: 'dock-label' }, 'Amis')),
@@ -686,18 +687,20 @@ export default function home(root, dateParam) {
         }, icon(active ? 'play' : 'dumbbell', 22), h('span', { class: 'dock-main-txt' }, h('b', null, active ? 'Reprendre' : 'S’entraîner'), active ? trainSub : null))
       : null,
     h('button', { class: 'dock-btn feed', onClick: () => navigate('/feed') },
-      h('span', { class: 'dock-ic' }, icon('feed', 22)), h('span', { class: 'dock-label' }, 'Feed')));
+      h('span', { class: 'dock-ic' }, icon('feed', 22), feedBadge), h('span', { class: 'dock-label' }, 'Feed')));
   let timer;
   if (active) {
     const tick = () => { trainSub.textContent = fmtClock((Date.now() - active.startedAt) / 1000); };
     tick();
     timer = setInterval(tick, 1000);
   }
-  inboxCount().then((n) => {
+  const fillBadge = (el) => (n) => {
     if (!n) return;
-    inbox.textContent = n > 99 ? '99+' : String(n);
-    inbox.classList.remove('hidden');
-  }).catch(() => {});
+    el.textContent = n > 99 ? '99+' : String(n);
+    el.classList.remove('hidden');
+  };
+  inboxCount().then(fillBadge(inbox)).catch(() => {});
+  feedUnseenCount().then(fillBadge(feedBadge)).catch(() => {});
 
   refresh();
   root.append(h('div', { class: 'home-bg', 'aria-hidden': 'true' }), planet, h('div', { class: 'view has-cta home-view' }, header, page), dock);

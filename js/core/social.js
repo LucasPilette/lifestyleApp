@@ -378,6 +378,7 @@ export async function createPost(body, payload = null) {
   await ensureProfile();
   try {
     const rows = await rest('posts', { method: 'POST', body: { body, ...(payload ? { payload } : {}) }, prefer: 'return=representation' });
+    notify('post');
     return rows?.[0];
   } catch (e) {
     if (e?.code === '42P01' || e?.code === 'PGRST205' || e?.status === 404) throw feedMissing();
@@ -386,7 +387,11 @@ export async function createPost(body, payload = null) {
 }
 export const deletePost = (id) => rest(`posts?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
 /** Réagit à une publication (même émoji = retirer). Renvoie les réactions à jour. */
-export const reactPost = (id, emoji) => rpc('react_post', { p_id: id, p_emoji: emoji });
+export async function reactPost(id, emoji) {
+  const reactions = await rpc('react_post', { p_id: id, p_emoji: emoji });
+  if (reactions?.[userId()]) notify('react'); // ajoutée (pas retirée) : l'auteur est prévenu une fois
+  return reactions;
+}
 export const postComments = async (id) => (await rpc('post_comments_of', { p_post: id })) || [];
 export async function commentPost(id, body) {
   const rows = await rest('post_comments', { method: 'POST', body: { post_id: id, body }, prefer: 'return=representation' });
@@ -394,6 +399,48 @@ export async function commentPost(id, body) {
   return rows?.[0];
 }
 export const deleteComment = (id) => rest(`post_comments?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// --- Notifications du feed ---------------------------------------------------------------
+// Réactions et commentaires sur mes publications, réponses après moi, publications de mes amis.
+// « Vu » est retenu sur le téléphone (meta.feedSeenAt) : pastille du Feed et de l'onglet Notifications.
+
+let activityCache = { at: 0, list: null };
+
+/** Activité récente ([] si le serveur n'a pas encore la fonction). */
+export async function feedActivity({ fresh = false } = {}) {
+  if (!isConfigured() || !state.settings.friendCode) return [];
+  if (!fresh && activityCache.list && Date.now() - activityCache.at < 30000) return activityCache.list;
+  await ensureProfile();
+  let list;
+  try {
+    list = (await rpc('feed_activity', { p_limit: 60 })) || [];
+  } catch (e) {
+    if (missingFn(e)) list = [];
+    else throw e;
+  }
+  activityCache = { at: Date.now(), list };
+  return list;
+}
+
+/** Date (ms) jusqu'à laquelle l'activité a été vue. Première fois : les 3 derniers jours restent nouveaux. */
+export function feedSeenAt() {
+  if (state.meta.feedSeenAt) return state.meta.feedSeenAt;
+  const t = Date.now() - 3 * 864e5;
+  updateMeta({ feedSeenAt: t });
+  return t;
+}
+export const isUnseen = (item, seen = feedSeenAt()) => new Date(item.at).getTime() > seen;
+export const markFeedSeen = () => updateMeta({ feedSeenAt: Date.now() });
+
+/** Nombre de notifications du feed pas encore vues (pastille), 0 en cas d'échec. */
+export async function feedUnseenCount() {
+  try {
+    const seen = feedSeenAt();
+    return (await feedActivity()).filter((x) => isUnseen(x, seen)).length;
+  } catch {
+    return 0;
+  }
+}
 
 // --- Arbre de groupe -------------------------------------------------------------------
 

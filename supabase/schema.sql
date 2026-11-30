@@ -391,6 +391,8 @@ declare
   m messages%rowtype;
   r profiles%rowtype;
   cm record; -- commentaire (table créée plus bas)
+  ps record; -- publication (idem)
+  rx record; -- réaction (idem)
   post_author uuid;
   n int;
   gname text;
@@ -471,7 +473,24 @@ begin
     recipients := array[post_author];
     v_title := '💬 ' || who || ' a commenté ta publication';
     v_body := left(cm.body, 160);
-    v_url := './#/feed'; v_tag := 'comment-' || cm.post_id; v_ref := cm.id::text;
+    v_url := './#/feed/notifs'; v_tag := 'comment-' || cm.post_id; v_ref := cm.id::text;
+  elsif p_kind = 'post' then
+    -- Publication à l'instant : prévenir tous ses amis (une fois par publication).
+    select * into ps from posts where author = p_sender order by id desc limit 1;
+    if not found or ps.created_at < now() - interval '5 minutes' then return null; end if;
+    v_title := '📣 ' || who || ' a publié dans le feed';
+    v_body := left(ps.body, 160);
+    v_url := './#/feed'; v_tag := 'post-' || ps.id; v_ref := ps.id::text;
+  elsif p_kind = 'react' then
+    -- Réaction à l'instant : prévenir l'auteur de la publication (une fois par personne et par publication).
+    select r.post_id, r.emoji, r.created_at, p.author, p.body into rx
+    from post_reactions r join posts p on p.id = r.post_id
+    where r.user_id = p_sender order by r.created_at desc limit 1;
+    if not found or rx.created_at < now() - interval '5 minutes' or rx.author = p_sender then return null; end if;
+    recipients := array[rx.author];
+    v_title := rx.emoji || ' ' || who || ' a réagi à ta publication';
+    v_body := left(rx.body, 160);
+    v_url := './#/feed/notifs'; v_tag := 'react-' || rx.post_id; v_ref := rx.post_id::text;
   else
     return null;
   end if;
@@ -986,6 +1005,18 @@ create table if not exists public.post_comments (
   created_at timestamptz not null default now()
 );
 create index if not exists post_comments_post on public.post_comments (post_id, id);
+-- Réactions datées (pour l'onglet Notifications et les notifications push). posts.reactions reste la référence
+-- pour l'affichage ; cette table n'est lue et écrite que par les fonctions ci-dessous (aucun accès direct).
+create table if not exists public.post_reactions (
+  post_id bigint not null references public.posts (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  emoji text not null,
+  created_at timestamptz not null default now(),
+  primary key (post_id, user_id)
+);
+create index if not exists post_reactions_user on public.post_reactions (user_id, created_at desc);
+alter table public.post_reactions enable row level security;
+revoke all on public.post_reactions from anon, authenticated;
 
 -- Une publication est visible par son auteur et ses amis.
 create or replace function public.can_see_post(p_post bigint, u uuid) returns boolean
@@ -1049,11 +1080,54 @@ begin
   if not can_see_post(p_id, auth.uid()) then raise exception 'Publication introuvable.'; end if;
   update posts set reactions = case when p_emoji is null or reactions ->> me = p_emoji then reactions - me else reactions || jsonb_build_object(me, p_emoji) end
   where id = p_id returning reactions into result;
+  -- Trace datée : ajoutée ou mise à jour, retirée avec la réaction.
+  if result ? me then
+    insert into post_reactions (post_id, user_id, emoji) values (p_id, auth.uid(), result ->> me)
+    on conflict (post_id, user_id) do update set emoji = excluded.emoji, created_at = now();
+  else
+    delete from post_reactions where post_id = p_id and user_id = auth.uid();
+  end if;
   return result::json;
 end $$;
 
-revoke execute on function public.can_see_post(bigint, uuid), public.my_feed(bigint, int), public.post_comments_of(bigint), public.react_post(bigint, text) from public, anon;
-grant execute on function public.can_see_post(bigint, uuid), public.my_feed(bigint, int), public.post_comments_of(bigint), public.react_post(bigint, text) to authenticated;
+-- Onglet Notifications du feed, les plus récentes d'abord :
+--   'react'   un ami a réagi à ma publication
+--   'comment' un ami a commenté ma publication
+--   'reply'   un ami a commenté après moi une publication que j'ai commentée
+--   'post'    un ami a publié
+-- post_author : pour ouvrir les commentaires ; post_body : extrait de la publication concernée.
+create or replace function public.feed_activity(p_limit int default 60) returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(x order by x.at desc), '[]'::json) from (
+    select * from (
+      select 'react' as kind, p.id as post_id, p.author as post_author, left(p.body, 90) as post_body,
+        r.user_id as actor, pr.name, pr.avatar_url, r.emoji, null::text as body, r.created_at as at
+      from post_reactions r join posts p on p.id = r.post_id join profiles pr on pr.id = r.user_id
+      where p.author = auth.uid() and r.user_id <> auth.uid()
+      union all
+      select 'comment', p.id, p.author, left(p.body, 90), c.author, pr.name, pr.avatar_url, null, left(c.body, 160), c.created_at
+      from post_comments c join posts p on p.id = c.post_id join profiles pr on pr.id = c.author
+      where p.author = auth.uid() and c.author <> auth.uid()
+      union all
+      select 'reply', p.id, p.author, left(p.body, 90), c.author, pr.name, pr.avatar_url, null, left(c.body, 160), c.created_at
+      from post_comments c join posts p on p.id = c.post_id join profiles pr on pr.id = c.author
+      where p.author <> auth.uid() and c.author <> auth.uid() and are_friends(p.author, auth.uid())
+        and exists (select 1 from post_comments mine where mine.post_id = c.post_id and mine.author = auth.uid() and mine.id < c.id)
+      union all
+      select 'post', p.id, p.author, left(p.body, 90), p.author, pr.name, pr.avatar_url, null, null, p.created_at
+      from posts p join profiles pr on pr.id = p.author
+      where p.author <> auth.uid() and are_friends(p.author, auth.uid()) and p.created_at > now() - interval '30 days'
+    ) u
+    where u.at > now() - interval '60 days'
+    order by u.at desc
+    limit least(greatest(coalesce(p_limit, 60), 1), 100)
+  ) x;
+$$;
+
+revoke execute on function public.can_see_post(bigint, uuid), public.my_feed(bigint, int), public.post_comments_of(bigint), public.react_post(bigint, text),
+  public.feed_activity(int) from public, anon;
+grant execute on function public.can_see_post(bigint, uuid), public.my_feed(bigint, int), public.post_comments_of(bigint), public.react_post(bigint, text),
+  public.feed_activity(int) to authenticated;
 
 -- --- Discussions effacées, streak à deux, vitrine du profil --------------------------------------
 

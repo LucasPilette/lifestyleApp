@@ -2147,6 +2147,11 @@ body::before {
 
 /* Bilan de la semaine */
 .recap { display: flex; flex-direction: column; gap: 14px; }
+/* Feuille haute : elle peut monter jusque sous la barre d'état, et le bouton « Partager » garde de l'air en bas
+   (iOS ignore la marge basse d'une zone qui défile en flex : l'espace doit être dans le contenu). */
+.recap-sheet { max-height: calc(100dvh - var(--safe-t) - 16px); }
+.recap-sheet .sheet-body { padding-bottom: 8px; }
+.recap { padding-bottom: 14px; }
 .recap-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 15px; }
 .recap-nav .icon-btn:disabled { opacity: 0.25; }
 .recap-hero { display: flex; align-items: center; gap: 12px; }
@@ -2397,6 +2402,26 @@ body::before {
 .feed-comment-body { font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-wrap: break-word; }
 .feed-comment-bar { display: flex; gap: 8px; align-items: center; position: sticky; bottom: 0; padding-top: 4px; background: inherit; }
 .feed-comment-bar .text-input { flex: 1; min-width: 0; }
+
+/* Onglets du feed et notifications (réactions, commentaires, publications des amis) */
+.feed-tabs .seg { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg-badge { min-width: 18px; height: 18px; font-size: 10.5px; padding: 0 5px; }
+.feed-notifs { display: flex; flex-direction: column; gap: 8px; }
+.feed-notif-section { font-size: 13px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; margin: 6px 4px 0; }
+.feed-notif-list { padding: 4px 0; display: flex; flex-direction: column; }
+.feed-notif { display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 10px; }
+.feed-notif + .feed-notif { border-top: 1px solid rgb(var(--hi) / 0.06); }
+.feed-notif.unseen { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.feed-notif-av { flex: none; border-radius: 50%; }
+.feed-notif-av:active .pf-avatar { transform: scale(0.94); }
+.feed-notif-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; color: var(--text); }
+.feed-notif-txt { font-size: 14.5px; line-height: 1.4; word-wrap: break-word; }
+.feed-notif-txt b { color: var(--text-hi); }
+.feed-notif-quote { color: var(--text-2); }
+.feed-notif-when { font-size: 12.5px; color: var(--text-3); }
+.feed-notif-kind { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; color: var(--water); background: rgb(var(--hi) / 0.06); }
+.feed-post.flash-post { animation: feed-flash 1.6s ease-out; }
+@keyframes feed-flash { from { box-shadow: 0 0 0 2px var(--accent); } to { box-shadow: 0 0 0 2px transparent; } }
 .send-feed-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff; background: linear-gradient(150deg, var(--water), var(--water-2)); }
 
 @media (prefers-reduced-motion: reduce) {

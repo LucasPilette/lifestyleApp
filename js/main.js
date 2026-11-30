@@ -48,6 +48,7 @@ route(/^\/groups\/([0-9a-f-]{36})$/, groupChatView);
 route(/^\/widgets\/(new|cw_\w+)$/, widgetEditView);
 route(/^\/coach$/, coachView);
 route(/^\/feed$/, feedView);
+route(/^\/feed\/notifs$/, (root) => feedView(root, 'notifs'));
 // Notification du dimanche : l'accueil, puis le bilan de la semaine.
 route(/^\/recap$/, (root) => {
   history.replaceState(null, '', '#/');

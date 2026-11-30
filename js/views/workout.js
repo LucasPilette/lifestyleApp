@@ -129,17 +129,24 @@ export default function workoutView(root) {
       successSound();
       finishBtn.classList.remove('soft');
     }
-    // Faire défiler vers la prochaine série
+    // Faire défiler vers la prochaine série, seulement si elle n'est pas déjà bien visible.
+    // Défilement de la page uniquement (pas de scrollIntoView : sur iOS, il fait aussi défiler les cartes
+    // en overflow:hidden et peut renvoyer la page en haut).
+    const y0 = window.scrollY;
     requestAnimationFrame(() => {
+      // Si quelque chose a fait remonter la page entre-temps (clavier iOS qui se ferme…), on revient d'abord.
+      if (window.scrollY < y0 - 40) window.scrollTo(0, y0);
       const row = editor.el.querySelector('.set-row.next');
       if (!row) return;
       const changedBlock = next && next.bi !== bi;
       const target = changedBlock ? row.closest('.ex-card') : row;
       const rect = target.getBoundingClientRect();
+      const topLimit = header.getBoundingClientRect().bottom + 12;
       const bottomLimit = window.innerHeight - 170;
-      if (changedBlock || rect.top < 90 || rect.bottom > bottomLimit) {
-        target.scrollIntoView({ behavior: 'smooth', block: changedBlock ? 'start' : 'center' });
-      }
+      if (!changedBlock && rect.top >= topLimit && rect.bottom <= bottomLimit) return;
+      const offset = changedBlock ? topLimit : Math.max(topLimit, (topLimit + bottomLimit - rect.height) / 2);
+      // Pas plus haut que nécessaire : la carte suivante en haut de l'écran, la série au milieu de l'espace visible.
+      window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - offset), behavior: 'smooth' });
     });
   }
 
