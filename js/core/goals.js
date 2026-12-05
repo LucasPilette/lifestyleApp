@@ -262,7 +262,7 @@ export function sessionLift(session, exerciseId) {
   let best = 0;
   for (const b of session.blocks) for (const it of b.items) {
     if (it.exerciseId !== exerciseId) continue;
-    for (const s of it.sets) if (s.done && s.kind === 'work' && (s.r || 0) >= 1) best = Math.max(best, s.w || 0);
+    for (const s of it.sets) if (s.done && s.kind !== 'warmup' && (s.r || 0) >= 1) best = Math.max(best, s.w || 0);
   }
   return best;
 }
@@ -281,7 +281,7 @@ export function sessionBenchE1rm(session) {
   let best = 0;
   for (const b of session.blocks) for (const it of b.items) {
     if (it.exerciseId !== BENCH_ID) continue;
-    for (const s of it.sets) if (s.done && s.kind === 'work') best = Math.max(best, e1rm(s.w || 0, s.r || 0));
+    for (const s of it.sets) if (s.done && s.kind !== 'warmup') best = Math.max(best, e1rm(s.w || 0, s.r || 0));
   }
   return best;
 }

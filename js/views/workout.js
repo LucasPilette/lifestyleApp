@@ -1,7 +1,8 @@
 // Séance en cours : chrono, séries, minuteur de repos.
 
 import { h, icon, iconButton } from '../core/dom.js';
-import { state, activeSession, saveSession, deleteSession, exerciseName, getExercise, sessionColor, updateSettings } from '../core/store.js';
+import { state, activeSession, saveSession, deleteSession, exerciseName, getExercise, sessionColor, updateSettings, updateMeta } from '../core/store.js';
+import { isConfigured } from '../core/supabase.js';
 import { nextPending, restAfter, sessionProgress, pruneSession } from '../core/training.js';
 import { fmtClock, fmtKg } from '../core/format.js';
 import { navigate } from '../core/router.js';
@@ -12,6 +13,8 @@ import { createSessionEditor } from '../components/session-editor.js';
 import { helpOnce } from '../components/tour.js';
 import { sessionBenchLift } from '../core/goals.js';
 import { fmtKg as fmtKg2 } from '../core/format.js';
+import { scheduleRestPush, cancelRestPush, restPushReady, pushSupported } from '../core/push.js';
+import { enableNotifications } from '../components/prefs-ui.js';
 
 export default function workoutView(root) {
   const s = activeSession();
@@ -67,6 +70,22 @@ export default function workoutView(root) {
       h('button', { class: 'btn dashed block', onClick: () => editor.addExercise() }, icon('plus', 18), 'Ajouter un exercice'),
       note));
 
+  // Notifications désactivées : proposer d'être prévenu à la fin du repos, téléphone verrouillé (jusqu'à un choix).
+  if (pushSupported() && isConfigured() && !restPushReady() && state.settings.notifications?.rest !== false && !state.meta.restHintDone) {
+    const hide = () => { hint.remove(); updateMeta({ restHintDone: true }); };
+    const hint = h('div', { class: 'banner rest-hint' }, icon('bell', 20),
+      h('div', null, h('b', null, 'Fin du repos, téléphone verrouillé : '), 'active les notifications pour être prévenu. ',
+        h('button', { class: 'link-btn', onClick: async () => {
+          if (!(await enableNotifications())) return;
+          hide();
+          toast('🔔 Tu seras prévenu à la fin de chaque repos', { duration: 3500 });
+          pushedEnd = null;
+          syncRestPush(); // repos en cours : programmé tout de suite
+        } }, 'Activer')),
+      iconButton('x', 'Masquer', hide));
+    page.prepend(hint);
+  }
+
   // --- Barre de repos ---
   const restLabel = h('div', { class: 'rest-label' }, 'Repos');
   const restTime = h('div', { class: 'rest-time' }, '0:00');
@@ -93,12 +112,31 @@ export default function workoutView(root) {
     return `Ensuite : ${exerciseName(it.exerciseId)}${r ? ` · ${load}${r}` : ''}${set.kind === 'warmup' ? ' (échauff.)' : ''}`;
   }
 
+  // --- Notification de fin de repos (téléphone verrouillé, autre app) ---
+  // Le serveur prévient à la fin du repos. Programmée à chaque repos (reprogrammée après ±15 s, annulée s'il est
+  // passé) ; annulée aussi quand l'app est à l'écran juste avant la fin : le son et le flash suffisent alors.
+  const PUSH_MARGIN = 6000; // ms : en dessous, l'app à l'écran s'en charge
+  let pushedEnd = s.rest?.end ?? null; // fin de repos programmée sur le serveur (repos en cours : déjà programmé)
+  function syncRestPush() {
+    // L'app passe en arrière-plan (verrouillage) : la requête doit partir quand même.
+    const hidden = document.visibilityState === 'hidden';
+    const r = s.rest;
+    const want = r && !discarded && r.end - Date.now() > (hidden ? 1500 : PUSH_MARGIN) ? r.end : null;
+    if (want === pushedEnd) return;
+    const had = pushedEnd;
+    pushedEnd = want;
+    if (want) scheduleRestPush(want, nextLabel(), { keepalive: hidden });
+    else if (had) cancelRestPush({ keepalive: hidden });
+  }
+  const syncRestPushSoon = debounce(() => syncRestPush(), 700); // ±15 s touchés plusieurs fois : un seul envoi
+
   function startRest(sec) {
     const now = Date.now();
     s.rest = { start: now, end: now + sec * 1000, total: sec, alerted: false };
     lastBeep = null;
     save();
     tick();
+    syncRestPushSoon();
   }
   function adjustRest(delta) {
     if (!s.rest) return;
@@ -113,11 +151,13 @@ export default function workoutView(root) {
     }
     save();
     tick();
+    syncRestPushSoon();
   }
   function skipRest() {
     s.rest = null;
     save();
     tick();
+    syncRestPushSoon.flush();
   }
 
   function onSetDone(bi, ii, si) {
@@ -176,6 +216,8 @@ export default function workoutView(root) {
         lastBeep = whole;
         countdownBeep();
       }
+      // À l'écran à l'approche de la fin : c'est l'app qui sonne, pas de notification en double.
+      if (pushedEnd && left * 1000 <= PUSH_MARGIN && document.visibilityState === 'visible') syncRestPush();
     } else {
       if (!r.alerted) {
         r.alerted = true;
@@ -206,6 +248,7 @@ export default function workoutView(root) {
     if (done === 0) {
       if (await confirmSheet({ title: 'Aucune série validée', message: 'Veux-tu abandonner cette séance ?', confirmLabel: 'Abandonner', danger: true })) {
         discarded = true;
+        syncRestPush();
         deleteSession(s.id);
         navigate('/', { replace: true });
       }
@@ -225,6 +268,7 @@ export default function workoutView(root) {
     s.status = 'done';
     s.endedAt = Date.now();
     s.rest = null;
+    syncRestPush(); // plus de notification de fin de repos
     await saveSession(s);
     successSound();
     // Objectif bench : une barre réellement passée plus lourde que le 1RM enregistré le met à jour.
@@ -254,6 +298,7 @@ export default function workoutView(root) {
     } else if (choice === 'abandon') {
       if (await confirmSheet({ title: 'Abandonner la séance ?', message: 'Rien ne sera enregistré.', confirmLabel: 'Abandonner', danger: true })) {
         discarded = true;
+        syncRestPush();
         deleteSession(s.id);
         navigate('/', { replace: true });
       }
@@ -272,8 +317,12 @@ export default function workoutView(root) {
   helpOnce('workout', { title: 'Pendant la séance', iconName: 'timer', text: ['Saisis la charge et les répétitions, puis valide la série avec ✓ : le minuteur de repos démarre tout seul.', 'Glisse une série vers la gauche pour la supprimer, touche son numéro pour ses options, et ⋯ pour changer d’exercice ou régler le repos.'] });
 
   const onVis = () => {
-    if (document.visibilityState === 'hidden') save.pending();
-    else tick();
+    if (document.visibilityState === 'hidden') {
+      save.pending();
+      // Verrouillé juste après un ±15 s, ou après l'annulation de l'approche de la fin : la notification repart.
+      syncRestPushSoon.pending();
+      syncRestPush();
+    } else tick();
   };
   document.addEventListener('visibilitychange', onVis);
   window.addEventListener('pagehide', save.pending);

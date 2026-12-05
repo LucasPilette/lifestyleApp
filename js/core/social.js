@@ -392,6 +392,29 @@ export async function reactPost(id, emoji) {
   if (reactions?.[userId()]) notify('react'); // ajoutée (pas retirée) : l'auteur est prévenu une fois
   return reactions;
 }
+/** Modifie une publication (son texte, ou le texte de repli d'une carte sans texte). Renvoie { body, edited_at }. */
+export async function editPost(id, body) {
+  try {
+    return await rpc('edit_post', { p_id: id, p_body: body });
+  } catch (e) {
+    if (missingFn(e)) throw new Error('La modification arrive avec la prochaine mise à jour du serveur.');
+    throw e;
+  }
+}
+
+/**
+ * Modifie un message envoyé : body = texte affiché (pour une carte : sa légende, sinon son texte de repli),
+ * note = légende d'une carte (null pour la retirer). Renvoie le message à jour.
+ */
+export async function editMessage(id, body, note = null) {
+  try {
+    return await rpc('edit_message', { p_id: id, p_body: body, p_note: note });
+  } catch (e) {
+    if (missingFn(e)) throw new Error('La modification arrive avec la prochaine mise à jour du serveur.');
+    throw e;
+  }
+}
+
 export const postComments = async (id) => (await rpc('post_comments_of', { p_post: id })) || [];
 export async function commentPost(id, body) {
   const rows = await rest('post_comments', { method: 'POST', body: { post_id: id, body }, prefer: 'return=representation' });

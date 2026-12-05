@@ -154,12 +154,12 @@ export function confirmSheet({ title, message, confirmLabel = 'Confirmer', cance
 }
 
 /** Saisie texte simple. */
-export function promptSheet({ title, value = '', placeholder = '', multiline = false, confirmLabel = 'Valider' }) {
+export function promptSheet({ title, value = '', placeholder = '', multiline = false, confirmLabel = 'Valider', maxLength = null }) {
   return new Promise((resolve) => {
     let done = false;
     const input = multiline
-      ? h('textarea', { class: 'text-input', rows: 4, placeholder }, value)
-      : h('input', { class: 'text-input', type: 'text', value, placeholder, enterkeyhint: 'done' });
+      ? h('textarea', { class: 'text-input', rows: 4, placeholder, maxlength: maxLength }, value)
+      : h('input', { class: 'text-input', type: 'text', value, placeholder, enterkeyhint: 'done', maxlength: maxLength });
     sheet(
       (close) => {
         const submit = () => {

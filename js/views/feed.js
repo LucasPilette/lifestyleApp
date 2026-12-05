@@ -5,7 +5,7 @@
 import { h, icon } from '../core/dom.js';
 import { state } from '../core/store.js';
 import { back } from '../core/router.js';
-import { pageHeader, toast, sheet, actionSheet, confirmSheet } from '../core/ui.js';
+import { pageHeader, toast, sheet, actionSheet, confirmSheet, promptSheet } from '../core/ui.js';
 import { dateKey, todayKey, formatShort, formatTime } from '../core/date.js';
 import { renderCard, openShareSheet } from '../components/share-sheet.js';
 import { cardFallback, cleanCard } from '../core/share.js';
@@ -16,7 +16,7 @@ import { helpOnce } from '../components/tour.js';
 import { haptic } from '../core/feedback.js';
 import * as social from '../core/social.js';
 
-const REACTIONS = ['❤️', '🔥', '💪', '👏', '😂'];
+const LIKE = '❤️'; // le feed n'a qu'un « J'aime » (réaction ❤️ côté serveur)
 
 /** « à l'instant », « il y a 12 min », « 14:32 », « 3 déc. ». */
 function when(iso) {
@@ -125,60 +125,92 @@ export default function feedView(root, mode = 'posts') {
   let activity = null; // null : pas encore chargée
   const seenBefore = social.feedSeenAt(); // déjà vu en arrivant (le reste est surligné)
 
-  function reactionBar(p) {
-    const counts = new Map();
-    for (const e of Object.values(p.reactions || {})) counts.set(e, (counts.get(e) || 0) + 1);
-    const mine = p.reactions?.[me] || null;
-    const comments = h('button', { class: 'feed-action', onClick: () => openComments(p, { onCount: (n) => { p.comments = n; label.textContent = n ? String(n) : ''; } }) },
-      icon('message', 17));
+  /** J'aime et commentaires (les réactions d'anciennes versions, quel que soit l'émoji, comptent comme des « J'aime »). */
+  function actionBar(p) {
+    const likes = Object.keys(p.reactions || {}).length;
+    const liked = !!p.reactions?.[me];
+    const like = h('button', {
+      class: `feed-action feed-like ${liked ? 'on' : ''}`, 'aria-pressed': String(liked), 'aria-label': liked ? 'Je n’aime plus' : 'J’aime',
+      onClick: () => toggleLike(p),
+    }, icon('heart', 19), h('span', null, likes ? String(likes) : ''));
     const label = h('span', null, p.comments ? String(p.comments) : '');
-    comments.append(label);
-    return h('div', { class: 'feed-actions' },
-      ...REACTIONS.map((e) => h('button', {
-        class: `feed-react ${mine === e ? 'mine' : ''}`, 'aria-label': `Réagir ${e}`,
-        onClick: async () => {
-          const prev = p.reactions || {};
-          const next = { ...prev };
-          if (next[me] === e) delete next[me];
-          else next[me] = e;
-          p.reactions = next;
-          haptic();
-          render();
-          try {
-            p.reactions = (await social.reactPost(p.id, e)) || next;
-          } catch (err) {
-            p.reactions = prev;
-            toast(err.message || 'Réaction impossible');
-          }
-          render();
-        },
-      }, e, counts.get(e) ? h('span', null, counts.get(e)) : null)),
-      comments);
+    const comments = h('button', { class: 'feed-action', 'aria-label': 'Commentaires', onClick: () => openComments(p, { onCount: (n) => { p.comments = n; label.textContent = n ? String(n) : ''; } }) },
+      icon('message', 18), label);
+    return h('div', { class: 'feed-actions' }, like, comments);
+  }
+
+  async function toggleLike(p) {
+    const prev = p.reactions || {};
+    const had = !!prev[me];
+    const next = { ...prev };
+    if (had) delete next[me];
+    else next[me] = LIKE;
+    p.reactions = next;
+    haptic();
+    render();
+    try {
+      // null retire la réaction, quel que soit son émoji
+      p.reactions = (await social.reactPost(p.id, had ? null : LIKE)) || next;
+    } catch (err) {
+      p.reactions = prev;
+      toast(err.message || 'Impossible pour l’instant');
+    }
+    render();
+  }
+
+  /** Texte d'une publication (vide pour une carte publiée sans texte). */
+  const captionOf = (p, card) => (card && p.body === cardFallback(card) ? '' : p.body);
+
+  async function editPost(p) {
+    const card = p.payload ? cleanCard(p.payload) : null;
+    const current = captionOf(p, card);
+    const text = await promptSheet({
+      title: 'Modifier la publication', value: current, multiline: true, confirmLabel: 'Enregistrer', maxLength: 1000,
+      placeholder: card ? 'Ajoute un message (facultatif)' : 'Quoi de neuf ?',
+    });
+    if (text == null || text === current) return;
+    if (!text && !card) return toast('Écris un message');
+    const body = text || cardFallback(card);
+    try {
+      const r = await social.editPost(p.id, body);
+      p.body = r?.body ?? body;
+      p.edited_at = r?.edited_at || new Date().toISOString();
+      haptic();
+      render();
+    } catch (e) {
+      toast(e.message || 'Modification impossible', { duration: 3500 });
+    }
+  }
+
+  async function postMenu(p) {
+    const c = await actionSheet('Ma publication', [
+      { id: 'edit', label: 'Modifier', icon: 'edit' },
+      { id: 'delete', label: 'Supprimer', icon: 'trash', danger: true },
+    ]);
+    if (c === 'edit') return editPost(p);
+    if (c !== 'delete') return;
+    try {
+      await social.deletePost(p.id);
+      posts = posts.filter((x) => x.id !== p.id);
+      render();
+    } catch (e) {
+      toast(e.message);
+    }
   }
 
   function postEl(p) {
     const mine = p.author === me;
     const card = p.payload ? cleanCard(p.payload) : null;
-    const caption = card && p.body === cardFallback(card) ? '' : p.body;
+    const caption = captionOf(p, card);
     return h('article', { class: 'card feed-post', 'data-post': p.id },
       h('div', { class: 'feed-head' },
         h('button', { class: 'feed-author', 'aria-label': mine ? 'Aperçu de ton profil' : `Profil de ${p.name || 'ton ami'}`, onClick: () => openAuthor(p) },
           avatarEl({ name: p.name, url: p.avatar_url }),
-          h('div', { class: 'feed-who' }, h('b', null, mine ? 'Toi' : p.name || 'Ami'), h('span', null, when(p.created_at)))),
-        mine ? h('button', { class: 'icon-btn', 'aria-label': 'Options', onClick: async () => {
-          const c = await actionSheet('Ma publication', [{ id: 'delete', label: 'Supprimer', icon: 'trash', danger: true }]);
-          if (c !== 'delete') return;
-          try {
-            await social.deletePost(p.id);
-            posts = posts.filter((x) => x.id !== p.id);
-            render();
-          } catch (e) {
-            toast(e.message);
-          }
-        } }, icon('more', 18)) : ''),
+          h('div', { class: 'feed-who' }, h('b', null, mine ? 'Toi' : p.name || 'Ami'), h('span', null, when(p.created_at), p.edited_at ? ' · modifié' : ''))),
+        mine ? h('button', { class: 'icon-btn', 'aria-label': 'Options', onClick: () => postMenu(p) }, icon('more', 18)) : ''),
       caption ? h('p', { class: 'feed-text' }, caption) : '',
       p.payload ? renderCard(p.payload, { from: mine ? '' : p.name }) : '',
-      reactionBar(p));
+      actionBar(p));
   }
 
   /** Profil de l'auteur d'une publication (le sien : aperçu tel que le voient les amis). */
@@ -200,7 +232,7 @@ export default function feedView(root, mode = 'posts') {
 
   function notifText(n) {
     const who = h('b', null, n.name || 'Un ami');
-    if (n.kind === 'react') return [who, ` a réagi ${n.emoji || ''} à ta publication`, h('span', { class: 'faint' }, quote(n.post_body))];
+    if (n.kind === 'react') return [who, n.emoji && n.emoji !== LIKE ? ` a réagi ${n.emoji} à ta publication` : ' aime ta publication', h('span', { class: 'faint' }, quote(n.post_body))];
     if (n.kind === 'comment') return [who, ' a commenté ta publication : ', h('span', { class: 'feed-notif-quote' }, n.body || '')];
     if (n.kind === 'reply') return [who, ' a aussi commenté : ', h('span', { class: 'feed-notif-quote' }, n.body || '')];
     return [who, ' a publié', h('span', { class: 'faint' }, quote(n.post_body))];
@@ -321,7 +353,7 @@ export default function feedView(root, mode = 'posts') {
     pageHeader({ title: 'Feed', onBack: () => back('/'), actions }),
     h('div', { class: 'page feed-page' }, content)));
   if (state.settings.friendCode) {
-    helpOnce('feed', { title: 'Le feed', iconName: 'feed', text: ['Ici, ce que tes amis partagent : leur plante, leur bilan de la semaine, une séance, un record…', 'Réagis avec un émoji ou commente. Pour publier : le bouton +, ou « Mon feed » quand tu partages une carte. La cloche : les réactions et commentaires reçus.'] });
+    helpOnce('feed', { title: 'Le feed', iconName: 'feed', text: ['Ici, ce que tes amis partagent : leur plante, leur bilan de la semaine, une séance, un record…', 'Aime ❤️ ou commente. Pour publier : le bouton +, ou « Mon feed » quand tu partages une carte (avec un message si tu veux). La cloche : les « J’aime » et commentaires reçus.'] });
   }
   return () => document.removeEventListener('visibilitychange', onVis);
 }

@@ -15,6 +15,7 @@ import { cleanWidgets, nutritionMode, MACROS, sleepMode } from '../core/prefs.js
 import { openNutritionSetup } from '../components/nutrition-setup.js';
 import { foldGroup } from '../components/fold.js';
 import { accountBody } from '../components/account.js';
+import { restNotificationRow } from '../components/prefs-ui.js';
 import { account } from '../core/cloud.js';
 import { adminStats } from '../core/social.js';
 import { openStats } from '../components/stats-sheet.js';
@@ -185,6 +186,7 @@ export default function settingsView(root) {
       body: () => h('div', { class: 'list' },
         row('Poids de corps', 'Mis à jour par ta dernière pesée ; sert au 1RM des tractions et dips', h('div', { class: 'field-row' }, bwInput, h('span', { class: 'unit' }, 'kg'))),
         row('Son de fin de repos', 'Se mélange à ta musique ; muet si l’iPhone est en silencieux', toggle(st.sound, (v) => updateSettings({ sound: v }), 'Son')),
+        restNotificationRow(),
         row('Bips 3-2-1', 'Décompte avant la fin du repos', toggle(st.countdown, (v) => updateSettings({ countdown: v }), 'Décompte')),
         row('Vibrations', 'Au toucher (iOS 18+)', toggle(st.haptics, (v) => updateSettings({ haptics: v }), 'Vibrations')),
         row('Écran toujours allumé', 'Pendant la séance, pour voir le minuteur', toggle(st.keepAwake, (v) => updateSettings({ keepAwake: v }), 'Écran allumé')),

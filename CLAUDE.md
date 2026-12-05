@@ -3,6 +3,12 @@
 - L'app s'appelle **Grow** (anciennement Eclipse). La « flamme » est devenue une graine qui pousse (`js/core/growth.js`,
   illustrations dans `js/components/plant.js`) ; dans le code et les données, les noms `flame` (critères, colonne
   `profiles.flame`) sont conservés pour la compatibilité, seuls les textes ont changé.
+- Engrais : proposé, plus utilisé tout seul. `growth()` reçoit `rescues` (`meta.rescues`, clé = jour ou `w` + lundi) et
+  `manualFrom` (`meta.rescueFrom`, avant : ancien fonctionnement automatique) ; un oubli sans décision compte comme une
+  chute et figure dans `g.pending` ; `rescueOffer()` calcule la fenêtre « Utiliser un engrais ? ». Toujours passer par
+  `growthOptions()` (`plant-state.js`) pour calculer la plante.
+- Fin du repos : notification envoyée par le serveur (fonction `push`, events `rest` / `rest_cancel`, table
+  `private.rest_timers`, tâche pg_cron `grow-repos` toutes les 5 s) ; `workout.js` la (re)programme et l'annule.
 
 - Vocabulaire de l'interface : les rubriques de l'accueil (`widgets` dans le code et les données) s'appellent
   « objectifs » ; les objectifs à long terme (`objectives`, `goalList`, vue `goals.js`) s'appellent « cibles », dans

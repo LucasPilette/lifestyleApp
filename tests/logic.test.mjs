@@ -849,6 +849,45 @@ test('Grow : retour en force après une perte de stade', async () => {
   assert.deepEqual([-3, -2, -1, 0].map((n) => g.trail.get(addDays(today, n))), [6, 0, 1, 2]);
 });
 
+test('Grow : l’engrais se propose au lieu de s’utiliser tout seul', async () => {
+  const gr = await import('../js/core/growth.js');
+  const { addDays } = await import('../js/core/date.js');
+  const today = '2026-11-27';
+  const daysOf = (pattern) => {
+    const days = new Map();
+    [...pattern].forEach((c, i) => { if (c === '1') days.set(addDays(today, -(pattern.length - 1 - i)), { mood: 4 }); });
+    return days;
+  };
+  const opts = { items: ['mood'], weekly: false, manualFrom: addDays(today, -60) };
+  // Arbuste de 35 jours (3 engrais), oubli hier, arrosée aujourd'hui : la chute attend la décision, l'engrais est encore là
+  let days = daysOf('1'.repeat(35) + '0' + '1');
+  let g = gr.growth(days, today, opts);
+  assert.deepEqual([g.streak, g.stage.id, g.fertilizer, g.pending.length, g.pending[0].key, g.pending[0].from], [8, 'sprout', 3, 1, addDays(today, -1), 35]);
+  const offer = gr.rescueOffer(days, today, opts);
+  assert.deepEqual([offer.worth, offer.used, offer.after.streak, offer.after.fertilizer], [true, 1, 36, 2]);
+  // Accepté : l'engrais rattrape l'oubli
+  g = gr.growth(days, today, { ...opts, rescues: offer.decisions });
+  assert.deepEqual([g.streak, g.fertilizer, g.pending.length, g.saved.has(addDays(today, -1))], [36, 2, 0, true]);
+  assert.equal(gr.rescueOffer(days, today, { ...opts, rescues: offer.decisions }), null);
+  // Refusé : la chute reste, l'engrais aussi
+  g = gr.growth(days, today, { ...opts, rescues: offer.skip });
+  assert.deepEqual([g.streak, g.fertilizer, g.pending.length], [8, 3, 0]);
+  // Oubli d'avant la mise à jour (manualFrom) : l'engrais s'utilise tout seul, comme avant
+  g = gr.growth(days, today, { ...opts, manualFrom: today });
+  assert.deepEqual([g.streak, g.fertilizer, g.pending.length], [36, 2, 0]);
+  // Trop de jours oubliés d'affilée : l'engrais ne changerait rien, mieux vaut le garder
+  days = daysOf('1'.repeat(10) + '000000' + '0');
+  const useless = gr.rescueOffer(days, today, opts);
+  assert.deepEqual([useless.worth, useless.pending.length, useless.before.fertilizer], [false, 1, 1]);
+  // Semaine sous le minimum de séances : clé « w » + lundi de la semaine
+  days = new Map();
+  for (let i = 0; i < 20; i++) days.set(addDays(today, -i), { mood: 4 });
+  const sessionDates = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-09', '2026-11-10', '2026-11-11', '2026-11-17'];
+  const wo = { items: ['mood'], weekly: true, minSessions: 3, sessionDates, manualFrom: '2026-11-01' };
+  const weekOffer = gr.rescueOffer(days, today, wo);
+  assert.deepEqual([weekOffer.pending[0].key, weekOffer.before.streak, weekOffer.after.streak, weekOffer.after.savedWeeks.has('2026-11-16')], ['w2026-11-16', 5, 20, true]);
+});
+
 test('bilan de la semaine : jours arrosés, croissance, séances, carte partagée', async () => {
   const gr = await import('../js/core/growth.js');
   const { addDays, keysBetween } = await import('../js/core/date.js');
@@ -918,6 +957,47 @@ test('feed : texte de repli d’une carte (pour ne pas l’afficher en double)',
   const c = s.plantCard(12);
   assert.equal(s.cardFallback(c.payload), c.body);
   assert.equal(s.cardFallback(s.cleanCard(JSON.parse(JSON.stringify(c.payload)))), c.body);
+});
+
+test('discussion : un message avec la carte (légende), modifiable ou retiré', async () => {
+  const s = await import('../js/core/share.js');
+  const c = s.plantCard(12);
+  // Avec un texte : il devient la légende de la carte et le texte de l'aperçu / de la notification
+  const m = s.cardMessage(c, '  Regarde ma pousse !  ');
+  assert.deepEqual([m.body, m.payload.note, s.cleanCard(m.payload).note], ['Regarde ma pousse !', 'Regarde ma pousse !', 'Regarde ma pousse !']);
+  assert.equal(c.payload.note, undefined); // la carte d'origine n'est pas touchée
+  // Sans texte (ou légende retirée) : la carte seule, avec son texte de repli
+  const bare = s.cardMessage({ payload: m.payload }, '');
+  assert.deepEqual([bare.body, bare.payload.note, s.cleanCard(bare.payload).note], [c.body, undefined, undefined]);
+  assert.equal(s.cleanCard({ ...c.payload, note: '   ' }).note, undefined);
+  assert.equal(s.cleanCard({ ...c.payload, note: 'x'.repeat(2000) }).note.length, 1000);
+});
+
+test('historique des exercices : séries saisies sans ✓, séances à compléter, anciennes séries sans type', async () => {
+  const t = await import('../js/core/training.js');
+  // Séance ajoutée après coup : propositions pré-remplies, rien de validé -> absente de l'historique, signalée à compléter
+  const past = createSession(upperA, { sessions: [], exercises, now: Date.parse('2026-11-25T18:00:00') });
+  past.status = 'done';
+  assert.equal(t.exerciseHistory('bench', [past], exercises.get('bench'), 80).length, 0);
+  assert.deepEqual(t.unfilledSessions('bench', [past]).map((x) => x.id), [past.id]);
+  // Charge tapée sur une série de bench, sans ✓ : comptée à la fin de la correction (reps proposées reprises)
+  const bench = past.blocks[0].items[0];
+  const work = bench.sets.find((x) => x.kind === 'work');
+  work.w = 100;
+  work.pr = 5;
+  assert.equal(t.validateTyped(past, exercises), 1);
+  assert.deepEqual([work.done, work.w, work.r], [true, 100, 5]);
+  assert.equal(t.exerciseHistory('bench', [past], exercises.get('bench'), 80).length, 1);
+  assert.equal(t.unfilledSessions('bench', [past]).length, 0);
+  // « Enregistrer les séries proposées » : seules celles qui ont une charge et des reps sont validées
+  const other = createSession(upperA, { sessions: [], exercises, now: Date.parse('2026-11-26T18:00:00') });
+  for (const it of other.blocks.flatMap((b) => b.items)) for (const x of it.sets) { x.pw = x.pw ?? 50; x.pr = x.pr ?? 8; }
+  const total = other.blocks.flatMap((b) => b.items).reduce((n, it) => n + it.sets.length, 0);
+  assert.equal(t.validateTyped(other, exercises, { all: true }), total);
+  // Série validée d'une ancienne sauvegarde, sans type : comptée comme série de travail
+  const old = done('upper-a', Date.parse('2026-11-20T18:00:00'), { bench: [[100, 5]] });
+  delete old.blocks[0].items[0].sets[0].kind;
+  assert.equal(t.exerciseHistory('bench', [old], exercises.get('bench'), 80)[0].topW, 100);
 });
 
 

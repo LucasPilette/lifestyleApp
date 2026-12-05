@@ -113,6 +113,8 @@ alter table public.messages add constraint messages_payload_check
 alter table public.messages add column if not exists reactions jsonb not null default '{}'::jsonb;
 alter table public.messages add column if not exists updated_at timestamptz not null default now();
 create index if not exists messages_updated on public.messages (updated_at);
+-- Message modifié après l'envoi (« modifié » à côté de l'heure), voir edit_message.
+alter table public.messages add column if not exists edited_at timestamptz;
 -- Message de groupe : group_id renseigné, recipient vide (l'un ou l'autre).
 alter table public.messages alter column recipient drop not null;
 alter table public.messages add column if not exists group_id uuid references public.groups (id) on delete cascade;
@@ -488,7 +490,8 @@ begin
     where r.user_id = p_sender order by r.created_at desc limit 1;
     if not found or rx.created_at < now() - interval '5 minutes' or rx.author = p_sender then return null; end if;
     recipients := array[rx.author];
-    v_title := rx.emoji || ' ' || who || ' a réagi à ta publication';
+    -- Le feed n'a plus qu'un « J'aime » (❤️) ; les autres émojis viennent d'anciennes versions de l'app.
+    v_title := case when rx.emoji = '❤️' then '❤️ ' || who || ' aime ta publication' else rx.emoji || ' ' || who || ' a réagi à ta publication' end;
     v_body := left(rx.body, 160);
     v_url := './#/feed/notifs'; v_tag := 'react-' || rx.post_id; v_ref := rx.post_id::text;
   else
@@ -997,6 +1000,8 @@ create table if not exists public.posts (
   created_at timestamptz not null default now()
 );
 create index if not exists posts_author on public.posts (author, id desc);
+-- Publication modifiée après coup (voir edit_post).
+alter table public.posts add column if not exists edited_at timestamptz;
 create table if not exists public.post_comments (
   id bigint generated always as identity primary key,
   post_id bigint not null references public.posts (id) on delete cascade,
@@ -1050,7 +1055,7 @@ grant insert (post_id, body) on public.post_comments to authenticated;
 create or replace function public.my_feed(p_before bigint default null, p_limit int default 30) returns json
 language sql stable security definer set search_path = public as $$
   select coalesce(json_agg(x order by x.id desc), '[]'::json) from (
-    select p.id, p.author, pr.name, pr.avatar_url, p.body, p.payload, p.reactions, p.created_at,
+    select p.id, p.author, pr.name, pr.avatar_url, p.body, p.payload, p.reactions, p.created_at, p.edited_at,
       (select count(*) from post_comments c where c.post_id = p.id)::int as comments
     from posts p join profiles pr on pr.id = p.author
     where (p.author = auth.uid() or are_friends(p.author, auth.uid()))
@@ -1243,7 +1248,7 @@ $$;
 create or replace function public.conversation(p_other uuid, p_after bigint default 0, p_since timestamptz default null) returns json
 language sql stable security invoker set search_path = public as $$
   select coalesce(json_agg(m order by m.id), '[]'::json) from (
-    select id, sender, recipient, body, payload, reactions, created_at, read_at, updated_at from messages
+    select id, sender, recipient, body, payload, reactions, created_at, read_at, updated_at, edited_at from messages
     where ((sender = auth.uid() and recipient = p_other) or (sender = p_other and recipient = auth.uid()))
       and (id > coalesce(p_after, 0) or (p_since is not null and updated_at > p_since))
       and created_at > coalesce((select cleared_at from chat_clears where user_id = auth.uid() and peer = p_other), '-infinity')
@@ -1275,7 +1280,7 @@ $$;
 create or replace function public.group_conversation(p_group uuid, p_after bigint default 0, p_since timestamptz default null) returns json
 language sql stable security invoker set search_path = public as $$
   select coalesce(json_agg(m order by m.id), '[]'::json) from (
-    select id, sender, group_id, body, payload, reactions, created_at, updated_at from messages
+    select id, sender, group_id, body, payload, reactions, created_at, updated_at, edited_at from messages
     where group_id = p_group and (id > coalesce(p_after, 0) or (p_since is not null and updated_at > p_since))
       and created_at > coalesce((select cleared_at from chat_clears where user_id = auth.uid() and peer = p_group), '-infinity')
     order by id desc limit 200
@@ -1286,3 +1291,134 @@ revoke execute on function public.clear_chat(uuid), public.start_duo(uuid), publ
 grant execute on function public.clear_chat(uuid), public.start_duo(uuid), public.stop_duo(uuid) to authenticated;
 -- duo_info n'est appelée que par my_friends (sinon on lirait les arrosages de n'importe qui).
 revoke execute on function public.duo_info(uuid, uuid, date) from authenticated;
+
+-- --- Messages et publications modifiables -------------------------------------------------------
+
+-- Modifier un message envoyé (par son auteur, tant qu'il peut encore écrire à ce destinataire ou ce groupe).
+-- p_body : le texte affiché (bulle, aperçu, notification) ; pour une carte, sa légende ou à défaut son texte de repli.
+-- p_note : la légende d'une carte (payload.note), vide pour la retirer. Renvoie le message à jour.
+create or replace function public.edit_message(p_id bigint, p_body text, p_note text default null) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  m messages%rowtype;
+  t text := btrim(coalesce(p_body, ''));
+  n text := nullif(btrim(coalesce(p_note, '')), '');
+begin
+  if char_length(t) not between 1 and 1000 or char_length(coalesce(n, '')) > 1000 then raise exception 'Message vide ou trop long.'; end if;
+  select * into m from messages where id = p_id and sender = auth.uid();
+  if not found or not ((m.group_id is null and are_friends(m.sender, m.recipient)) or (m.group_id is not null and is_member(m.group_id, m.sender))) then
+    raise exception 'Message introuvable.';
+  end if;
+  update messages set
+    body = t,
+    payload = case when payload is null then null when n is null then payload - 'note' else payload || jsonb_build_object('note', n) end,
+    edited_at = now(), updated_at = now()
+  where id = p_id
+  returning * into m;
+  return json_build_object('id', m.id, 'sender', m.sender, 'recipient', m.recipient, 'group_id', m.group_id, 'body', m.body,
+    'payload', m.payload, 'reactions', m.reactions, 'created_at', m.created_at, 'read_at', m.read_at,
+    'updated_at', m.updated_at, 'edited_at', m.edited_at);
+end $$;
+
+-- Modifier une publication (par son auteur) : son texte, ou pour une carte sans texte son texte de repli.
+create or replace function public.edit_post(p_id bigint, p_body text) returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  t text := btrim(coalesce(p_body, ''));
+  r posts%rowtype;
+begin
+  if char_length(t) not between 1 and 1000 then raise exception 'Texte vide ou trop long.'; end if;
+  update posts set body = t, edited_at = now() where id = p_id and author = auth.uid() returning * into r;
+  if not found then raise exception 'Publication introuvable.'; end if;
+  return json_build_object('id', r.id, 'body', r.body, 'edited_at', r.edited_at);
+end $$;
+
+revoke execute on function public.edit_message(bigint, text, text), public.edit_post(bigint, text) from public, anon;
+grant execute on function public.edit_message(bigint, text, text), public.edit_post(bigint, text) to authenticated;
+
+-- --- Fin du repos : notification pendant une séance (téléphone verrouillé) ---------------------------
+-- L'app programme une notification pour la fin de chaque repos (fonction Edge « push », event 'rest') et l'annule
+-- si le repos est passé ou si l'app est à l'écran à la fin. Une tâche planifiée vérifie toutes les 5 secondes
+-- s'il y a un repos qui se termine et appelle alors la fonction Edge, qui envoie la notification.
+-- Un repos par utilisateur (le dernier programmé remplace le précédent). Rien n'est exposé à l'app.
+create table if not exists private.rest_timers (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  fire_at timestamptz not null,
+  body text not null default '',
+  endpoint text, -- appareil de la séance (sinon tous ceux de l'utilisateur)
+  created_at timestamptz not null default now()
+);
+create index if not exists rest_timers_fire on private.rest_timers (fire_at);
+revoke all on all tables in schema private from public, anon, authenticated;
+
+-- Programme (ou remplace) le repos de cet utilisateur ; une heure absurde l'annule.
+create or replace function public.rest_timer_set(p_user uuid, p_at timestamptz, p_body text default '', p_endpoint text default null) returns json
+language plpgsql security definer set search_path = public, private as $$
+begin
+  if p_at is null or p_at < now() - interval '5 seconds' or p_at > now() + interval '30 minutes' then
+    delete from private.rest_timers where user_id = p_user;
+    return json_build_object('ok', false);
+  end if;
+  insert into private.rest_timers (user_id, fire_at, body, endpoint)
+  values (p_user, p_at, left(coalesce(p_body, ''), 160), left(p_endpoint, 1000))
+  on conflict (user_id) do update set fire_at = excluded.fire_at, body = excluded.body, endpoint = excluded.endpoint, created_at = now();
+  return json_build_object('ok', true);
+end $$;
+
+create or replace function public.rest_timer_clear(p_user uuid) returns json
+language sql security definer set search_path = public, private as $$
+  delete from private.rest_timers where user_id = p_user;
+  select json_build_object('ok', true);
+$$;
+
+-- Repos qui se terminent (dans la seconde qui vient : la tâche passe toutes les 5 s), retirés de la liste, avec les
+-- appareils à prévenir : celui de la séance, ou tous ceux de l'utilisateur s'il n'est plus abonné.
+-- Un repos fini depuis plus de 2 minutes (tâche en retard) est oublié sans notification.
+create or replace function public.rest_timers_due() returns json
+language plpgsql security definer set search_path = public, private as $$
+declare
+  result json;
+begin
+  with due as (
+    delete from private.rest_timers where fire_at <= now() + interval '1 second' returning *
+  )
+  select coalesce(json_agg(json_build_object(
+    'endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth,
+    'title', 'Repos terminé ⏱️', 'body', coalesce(nullif(d.body, ''), 'C’est reparti 💪'), 'url', './#/workout', 'tag', 'repos'
+  )), '[]'::json) into result
+  from due d
+  join push_subscriptions s on s.user_id = d.user_id
+    and (d.endpoint is null or s.endpoint = d.endpoint
+      or not exists (select 1 from push_subscriptions x where x.user_id = d.user_id and x.endpoint = d.endpoint))
+  where d.fire_at > now() - interval '2 minutes';
+  return result;
+end $$;
+
+revoke execute on function public.rest_timer_set(uuid, timestamptz, text, text), public.rest_timer_clear(uuid), public.rest_timers_due()
+  from public, anon, authenticated;
+grant execute on function public.rest_timer_set(uuid, timestamptz, text, text), public.rest_timer_clear(uuid), public.rest_timers_due()
+  to service_role;
+
+-- Appelée par la tâche planifiée : n'appelle la fonction Edge que s'il y a un repos qui se termine.
+create or replace function private.rest_tick() returns void
+language plpgsql security definer set search_path = public, private as $$
+begin
+  if exists (select 1 from private.rest_timers where fire_at <= now() + interval '1 second') then
+    perform net.http_post(
+      url := 'https://yrifaarzepdrzympudfe.supabase.co/functions/v1/push',
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', (select value from private.app_secrets where name = 'cron')),
+      body := '{"event":"rest_due"}'::jsonb
+    );
+  end if;
+end $$;
+revoke execute on function private.rest_tick() from public, anon, authenticated;
+
+-- Toutes les 5 secondes (pg_cron 1.5+) ; sinon toutes les minutes, moins précis.
+do $$
+begin
+  perform cron.schedule('grow-repos', '5 seconds', 'select private.rest_tick()');
+exception when others then
+  perform cron.schedule('grow-repos', '* * * * *', 'select private.rest_tick()');
+end $$;
+-- Le journal des tâches planifiées grossit vite avec une tâche toutes les 5 s : on n'en garde que 2 jours.
+select cron.schedule('grow-menage-cron', '17 3 * * *', $job$ delete from cron.job_run_details where end_time < now() - interval '2 days' $job$);

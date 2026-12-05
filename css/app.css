@@ -2525,3 +2525,49 @@ body::before {
 .home-page.editing .rb-water { display: none; }
 .home-page.editing .rb-tools { gap: 5px; }
 .home-page.editing .rb-tool { width: 34px; height: 34px; }
+
+/* ==========================================================================
+   Engrais à utiliser, fin du repos, messages avec carte et modifiables, feed simplifié
+   ========================================================================== */
+/* Ta plante a reculé : utiliser un engrais ? */
+.rescue-art { opacity: 0.85; filter: saturate(0.7); }
+.rescue-compare { display: flex; align-items: center; gap: 8px; }
+.rescue-state {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px; border-radius: 16px; text-align: center;
+  background: rgb(var(--hi) / 0.05); border: 1px solid transparent;
+}
+.rescue-state:last-child { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.rescue-state b { font-size: 15px; color: var(--text-hi); }
+.rescue-state span { font-size: 13.5px; color: var(--text-2); }
+.rescue-state small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
+.rescue-ic { color: var(--accent); }
+.rescue-arrow { flex: none; color: var(--text-3); }
+.rescue-note { margin: 0; font-size: 12.5px; text-align: center; }
+.plant-today.rescue { flex-wrap: wrap; color: var(--text-hi); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.plant-today.rescue .icon { color: var(--accent); }
+.plant-today.rescue span { flex: 1; min-width: 160px; }
+
+/* Séance : proposer la notification de fin de repos */
+.rest-hint .link-btn { padding: 0; }
+
+/* Message avec une carte : le texte au-dessus de la carte, et la carte jointe avant l'envoi */
+.chat-attach .chat-card { min-width: 0; }
+/* Carte jointe : la barre de saisie grandit, la discussion garde ses derniers messages visibles */
+body:has(.chat-attach:not([hidden])) .chat-view { padding-bottom: calc(170px + var(--safe-b)); }
+.send-note { min-height: 64px; resize: none; }
+.bubble-caption {
+  width: fit-content; max-width: 100%; margin-bottom: 4px; padding: 8px 13px; border-radius: 18px;
+  font-size: 16px; line-height: 1.35; white-space: pre-wrap; word-wrap: break-word;
+}
+.bubble.mine .bubble-caption { margin-left: auto; color: var(--on-accent); background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-bottom-right-radius: 6px; }
+.bubble.theirs .bubble-caption { color: var(--text); background: rgb(var(--hi) / 0.09); border: 1px solid rgb(var(--hi) / 0.08); border-bottom-left-radius: 6px; }
+.reaction-picker .rp-edit { display: grid; place-items: center; margin-left: 4px; color: var(--text-2); background: rgb(var(--hi) / 0.06); }
+
+/* Feed : un « J'aime » et les commentaires */
+.feed-actions { gap: 8px; }
+.feed-actions .feed-action { margin-left: 0; min-width: 58px; justify-content: center; }
+.feed-like .icon { transition: transform 0.15s; }
+.feed-like:active .icon { transform: scale(1.25); }
+.feed-like.on { color: var(--danger); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.feed-like.on .icon { fill: currentColor; }
+.feed-like.on span { color: currentColor; }

@@ -34,7 +34,10 @@ export default function historyView(root) {
           h('div', { class: 'row-main' },
             h('div', { class: 'row-title' }, s.name),
             h('div', { class: 'row-sub' }, `${relativeDay(dateKey(new Date(s.startedAt)))} · ${formatTime(s.startedAt)} · ${fmtDuration(st.duration)}`)),
-          h('div', { class: 'row-end' }, h('div', null, `${st.sets} séries`), h('div', { class: 'faint', style: { fontSize: '12.5px' } }, fmtVolume(st.volume))),
+          st.sets
+            ? h('div', { class: 'row-end' }, h('div', null, `${st.sets} séries`), h('div', { class: 'faint', style: { fontSize: '12.5px' } }, fmtVolume(st.volume)))
+            // Ajoutée après coup sans ses séries : elle n'alimente pas encore l'historique des exercices
+            : h('div', { class: 'row-end', style: { color: 'var(--accent)', fontWeight: 700, fontSize: '13px' } }, 'Séries à saisir'),
           icon('chevron', 18, 'chev'));
       })),
     ]));

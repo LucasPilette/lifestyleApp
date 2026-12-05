@@ -2,7 +2,7 @@
 
 import { h, icon, iconButton } from '../core/dom.js';
 import { state, getExercise, doneSessions } from '../core/store.js';
-import { exerciseHistory, exerciseRecords, setsSummary } from '../core/training.js';
+import { exerciseHistory, exerciseRecords, setsSummary, unfilledSessions } from '../core/training.js';
 import { fmtKg, fmtNum, fmtVolume } from '../core/format.js';
 import { back, navigate } from '../core/router.js';
 import { pageHeader, segmented } from '../core/ui.js';
@@ -31,6 +31,19 @@ export default function exerciseView(root, id) {
   const page = h('div', { class: 'page' });
   const typeLabel = ex.load === 'lest' ? 'Poids du corps + lest' : ex.load === 'pdc' ? 'Poids du corps' : 'Charge';
   page.append(h('div', { class: 'muted', style: { fontSize: '14px', margin: '0 4px' } }, `${ex.muscle} · ${typeLabel}`));
+
+  // Séances où l'exercice figure sans série validée (ajoutées après coup, pas encore remplies) : absentes
+  // de l'historique tant que leurs séries ne sont pas saisies.
+  const unfilled = unfilledSessions(id, sessions);
+  if (unfilled.length) {
+    const s0 = unfilled[0];
+    page.append(h('div', { class: 'banner' }, icon('info', 20),
+      h('div', null,
+        unfilled.length === 1
+          ? `Ta séance « ${s0.name} » du ${formatShort(dateKey(new Date(s0.startedAt)))} n’a pas encore ses séries pour cet exercice : elle n’apparaît pas ici. `
+          : `${unfilled.length} séances n’ont pas encore leurs séries pour cet exercice (la dernière : ${formatShort(dateKey(new Date(s0.startedAt)))}). `,
+        h('button', { class: 'link-btn', onClick: () => { sessionStorage.setItem('editOnOpen', s0.id); navigate(`/log/${s0.id}`); } }, 'Compléter'))));
+  }
 
   if (!hist.length) {
     page.append(h('div', { class: 'empty' }, icon('chart'), 'Pas encore d’historique pour cet exercice.'));

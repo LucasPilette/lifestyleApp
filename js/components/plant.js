@@ -3,7 +3,8 @@
 
 import { h, icon } from '../core/dom.js';
 import { sheet } from '../core/ui.js';
-import { STAGES, FERTILIZER_MAX, FERTILIZER_EVERY, daysLabel } from '../core/growth.js';
+import { STAGES, FERTILIZER_MAX, FERTILIZER_EVERY, daysLabel, stageOf } from '../core/growth.js';
+import { relativeDay } from '../core/date.js';
 
 let uidN = 0;
 
@@ -234,11 +235,11 @@ function fertilizerSlots(n) {
 
 /**
  * @param {object} g résultat de growth()
- * @param {{ rules?: string, todo?: string, onRecap?: Function, unlock?: { emoji, name, left } }} opts
+ * @param {{ rules?: string, todo?: string, onRecap?: Function, unlock?: { emoji, name, left }, rescue?: { used, open } }} opts
  *   rules = ce qui arrose la plante ; todo = ce qu'il reste aujourd'hui ; onRecap = ouvrir le bilan de la semaine ;
- *   unlock = prochaine fonction à débloquer (jours arrosés restants)
+ *   unlock = prochaine fonction à débloquer (jours arrosés restants) ; rescue = chute qu'un engrais peut rattraper
  */
-export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock } = {}) {
+export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock, rescue = null } = {}) {
   sheet((close) => {
     const st = g.stage;
     const hero = h('div', { class: `plant-hero st-${st.id}` },
@@ -253,7 +254,7 @@ export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock } = {
       : h('p', { class: 'sheet-text' }, 'Ton arbre-monde a fait renaître la vie sur ta planète. Continue de l’arroser 🌍');
     const today = h('div', { class: `plant-today ${g.todayDone ? 'done' : ''}` }, icon('drop', 18),
       h('span', null, g.todayDone ? 'Arrosée aujourd’hui, bravo.' : todo ? `Pas encore arrosée aujourd’hui : note ${todo}.` : 'Pas encore arrosée aujourd’hui.'));
-    const fertInfo = h('p', { class: 'plant-fert-more', hidden: true }, `Chaque semaine parfaite (${FERTILIZER_EVERY} jours arrosés) t’en donne un, ${FERTILIZER_MAX} au plus. Un jour oublié ? Un engrais le rattrape tout seul. Sans engrais, ta plante redescend d’un stade.`);
+    const fertInfo = h('p', { class: 'plant-fert-more', hidden: true }, `Chaque semaine parfaite (${FERTILIZER_EVERY} jours arrosés) t’en donne un, ${FERTILIZER_MAX} au plus. Un jour oublié ? Ta plante redescend d’un stade, et l’app te propose d’utiliser un engrais pour la sauver.`);
     const fert = h('div', { class: 'plant-fert' },
       h('div', { class: 'plant-fert-head' },
         h('b', null, `Engrais : ${g.fertilizer}`),
@@ -264,10 +265,15 @@ export function openPlantSheet(g, { rules = '', todo = '', onRecap, unlock } = {
         fertilizerSlots(g.fertilizer)),
       h('p', { class: 'faint' }, g.nextFertilizer ? `Prochain dans ${daysLabel(g.nextFertilizer)} arrosé${g.nextFertilizer > 1 ? 's' : ''}.` : 'Réserve pleine.'),
       fertInfo);
-    const comeback = g.comebackIn != null
-      ? h('div', { class: 'plant-today comeback' }, icon('fertilizer', 18),
-        h('span', null, `Retour en force : encore ${daysLabel(g.comebackIn)} arrosé${g.comebackIn > 1 ? 's' : ''} d’affilée et un engrais t’est offert.`))
-      : null;
+    // Chute qu'un engrais peut encore rattraper : la proposition reste accessible ici.
+    const comeback = rescue
+      ? h('div', { class: 'plant-today rescue' }, icon('fertilizer', 18),
+        h('span', null, 'Ta plante a reculé d’un stade. Un engrais peut encore la sauver.'),
+        h('button', { class: 'btn small primary', onClick: () => { close(); rescue.open(); } }, `Utiliser ${rescue.used > 1 ? `${rescue.used} engrais` : 'l’engrais'}`))
+      : g.comebackIn != null
+        ? h('div', { class: 'plant-today comeback' }, icon('fertilizer', 18),
+          h('span', null, `Retour en force : encore ${daysLabel(g.comebackIn)} arrosé${g.comebackIn > 1 ? 's' : ''} d’affilée et un engrais t’est offert.`))
+        : null;
     const nextLife = PLANET_LIFE[g.index + 1];
     const planet = h('div', { class: 'plant-planet' },
       planetScene(g.index),
@@ -310,6 +316,54 @@ export function celebrateStage(g, { onShare } = {}) {
 }
 
 /**
+ * Retour après un oubli : la plante a perdu un stade et un engrais peut la sauver.
+ * offer : growth.rescueOffer() (worth = true) ; onUse / onSkip : décision. Fermer sans choisir ne décide rien
+ * (la question reviendra à la prochaine ouverture de l'app, et reste dans la fiche de la plante).
+ */
+export function openRescue(offer, { onUse, onSkip } = {}) {
+  const { before, after, pending, used } = offer;
+  const first = pending[0];
+  const from = stageOf(first.from);
+  const now = before.stage;
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const days = pending.filter((p) => !p.week).length;
+  const weeks = pending.length - days;
+  const what = pending.length === 1
+    ? first.week
+      ? 'Ta semaine s’est terminée sous ton minimum de séances'
+      : `${relativeDay(first.day)}, ta plante n’a pas été arrosée`
+    : weeks === 0 ? `${days} jours sans arrosage`
+      : days === 0 ? `${weeks} semaines sous ton minimum de séances`
+        : 'Des jours sans arrosage et une semaine sous ton minimum de séances';
+  const fell = from.id === now.id
+    ? `${cap(from.ta)} a perdu ses jours de croissance.`
+    : `${cap(from.ta)} est ${from.ta.startsWith('ta ') ? 'redevenue' : 'redevenu'} ${now.une}.`;
+  const label = used > 1 ? `Utiliser ${used} engrais` : 'Utiliser un engrais';
+  const state = (g, sub) => h('div', { class: 'rescue-state' },
+    h('span', { class: 'rescue-ic' }, icon(`st-${g.stage.id}`, 20)),
+    h('b', null, g.stage.name), h('span', null, `${daysLabel(g.streak)}`), h('small', null, sub));
+  sheet((close) => [
+    h('div', { class: 'plant-celebrate rescue-head' },
+      plantArt(now.id, { size: 150, cls: 'rescue-art' }),
+      h('h2', null, 'Ta plante a reculé 🍂'),
+      h('p', null, `${what}. ${fell}`)),
+    h('div', { class: 'rescue-compare' },
+      state(before, 'maintenant'),
+      icon('chevron', 18, 'rescue-arrow'),
+      state(after, used > 1 ? `avec ${used} engrais` : 'avec l’engrais')),
+    h('div', { class: 'plant-fert' },
+      h('div', { class: 'plant-fert-head' }, h('b', null, `Engrais : ${before.fertilizer}`), fertilizerSlots(before.fertilizer)),
+      h('p', null, used < pending.length
+        ? `Tu n’as pas assez d’engrais pour tout rattraper, mais ${after.stage.ta} retrouve ${daysLabel(after.streak)} de croissance.`
+        : `${cap(after.stage.ta)} retrouve ${daysLabel(after.streak)} de croissance, comme si de rien n’était.`)),
+    h('div', { class: 'sheet-actions' },
+      h('button', { class: 'btn ghost', onClick: () => { close(); onSkip?.(); } }, 'Non, tant pis'),
+      h('button', { class: 'btn primary', onClick: () => { close(); onUse?.(); } }, icon('fertilizer', 17), label)),
+    h('p', { class: 'faint rescue-note' }, 'Si tu refuses, l’engrais reste en réserve pour un prochain oubli.'),
+  ], { title: 'Utiliser un engrais ?', cls: 'plant-sheet' });
+}
+
+/**
  * Présentation de Grow (une fois) pour qui utilisait déjà l'app : la flamme devient une graine,
  * ses étapes et l'engrais. Sa série actuelle est reprise telle quelle.
  */
@@ -325,7 +379,7 @@ export function introduceGrow(g, { onDone } = {}) {
       h('span', { class: 'pl-when' }, ['au départ', '7 jours', '1 mois', '3 mois', '6 mois', '1 an'][i])))),
     h('div', { class: 'plant-fert' },
       h('div', { class: 'plant-fert-head' }, h('b', null, 'L’engrais 🌾'), fertilizerSlots(g.fertilizer)),
-      h('p', null, `Chaque semaine parfaite t’en donne un (${FERTILIZER_MAX} au plus). Un jour oublié ? Il le rattrape tout seul. Sans engrais, la plante perd un stade : un arbre-monde redevient un chêne.`)),
+      h('p', null, `Chaque semaine parfaite t’en donne un (${FERTILIZER_MAX} au plus). Un jour oublié fait perdre un stade à la plante (un arbre-monde redevient un chêne) : l’app te propose alors d’utiliser un engrais pour la sauver.`)),
     h('button', { class: 'btn primary block', onClick: () => close() }, 'C’est parti'),
   ], { title: 'Nouveau : Grow', cls: 'plant-sheet', onClose: () => onDone?.() });
 }

@@ -37,7 +37,8 @@ export function roundTo(w, step = 2.5) {
   return Math.round(w / step) * step;
 }
 
-const isWorkDone = (s) => s.done && s.kind === 'work';
+// Série de travail validée (une série sans type, d'une ancienne sauvegarde, compte comme du travail).
+const isWorkDone = (s) => s.done && s.kind !== 'warmup';
 
 // --- Historique ----------------------------------------------------------
 
@@ -404,6 +405,42 @@ export function suggestTemplate(templates, sessions) {
   if (!last) return templates[0];
   const i = templates.findIndex((t) => t.id === last.templateId);
   return templates[(i + 1) % templates.length];
+}
+
+/**
+ * Valide une série avec ses valeurs saisies, complétées par les propositions (charge et reps).
+ * false si une valeur manque (charge d'un exercice chargé, reps).
+ */
+export function completeSet(set, exercise, now = Date.now()) {
+  const load = exercise?.load || 'kg';
+  const w = set.w ?? set.pw ?? (load !== 'kg' ? 0 : null);
+  const r = set.r ?? set.pr;
+  if ((load === 'kg' && w == null) || !r || r <= 0) return false;
+  set.w = load === 'pdc' ? 0 : w;
+  set.r = r;
+  set.done = true;
+  set.doneAt = set.doneAt || now;
+  return true;
+}
+
+/**
+ * Correction d'une séance passée : une série où une charge ou des reps ont été saisies compte comme faite,
+ * même sans ✓ (sinon « OK » l'effaçait). `all` : valide aussi les séries laissées à leurs propositions.
+ * Renvoie le nombre de séries validées.
+ */
+export function validateTyped(session, exercises, { all = false, now = Date.now() } = {}) {
+  let n = 0;
+  for (const b of session.blocks) for (const it of b.items) for (const s of it.sets) {
+    if (s.done || (!all && s.w == null && s.r == null)) continue;
+    if (completeSet(s, exercises.get(it.exerciseId), now)) n++;
+  }
+  return n;
+}
+
+/** Séances terminées où un exercice figure sans aucune série validée (ajoutées après coup, pas encore remplies). */
+export function unfilledSessions(exerciseId, sessions) {
+  return sessions.filter((s) => s.status === 'done'
+    && s.blocks.some((b) => b.items.some((it) => it.exerciseId === exerciseId && it.sets.length && !it.sets.some((x) => x.done))));
 }
 
 /** Retire les séries non validées et les exercices vides (fin de séance). */

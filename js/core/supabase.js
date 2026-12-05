@@ -17,7 +17,7 @@ export class ServerError extends Error {
   }
 }
 
-async function call(path, { method = 'GET', body, token, headers = {} } = {}) {
+async function call(path, { method = 'GET', body, token, headers = {}, keepalive = false } = {}) {
   let res;
   try {
     res = await fetch(`${SUPABASE_URL}${path}`, {
@@ -29,6 +29,7 @@ async function call(path, { method = 'GET', body, token, headers = {} } = {}) {
         ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      keepalive, // requête envoyée au moment où l'app passe en arrière-plan (téléphone verrouillé)
     });
   } catch {
     throw new ServerError('Pas de connexion internet.', { code: 'offline' });
@@ -178,7 +179,7 @@ export async function verifyLoginCode(email, code) {
   return s;
 }
 
-/** Appel d'une fonction Edge (ex. « push »). */
-export async function invoke(fn, body = {}) {
-  return call(`/functions/v1/${fn}`, { method: 'POST', body, token: await accessToken() });
+/** Appel d'une fonction Edge (ex. « push »). keepalive : la requête part même si l'app passe en arrière-plan. */
+export async function invoke(fn, body = {}, { keepalive = false } = {}) {
+  return call(`/functions/v1/${fn}`, { method: 'POST', body, token: await accessToken(), keepalive });
 }

@@ -89,6 +89,8 @@ export function cleanCard(p) {
     const ch = cleanChart(p.chart);
     if (ch) extra.chart = ch;
   }
+  // Message joint à la carte (discussion) : « Grosse séance aujourd'hui ! » au-dessus de la carte.
+  if (typeof p.note === 'string' && p.note.trim()) extra.note = clip(p.note.trim(), 1000);
   return {
     ...extra,
     type,
@@ -103,6 +105,20 @@ export function cleanCard(p) {
 
 /** Texte de repli d'une carte (aperçu, notification, ancienne version de l'app). */
 export const cardFallback = (p) => `${p.emoji} ${p.title} : ${p.value}${p.sub ? ` (${p.sub})` : ''}`;
+
+/**
+ * Message de discussion : une carte avec ou sans texte. Le texte devient la légende de la carte (payload.note)
+ * et le texte affiché ailleurs (aperçu de la discussion, notification) ; sans texte, le texte de repli de la carte.
+ */
+export function cardMessage(item, text = '') {
+  const t = String(text || '').trim().slice(0, 1000);
+  if (!t) {
+    const payload = { ...item.payload };
+    delete payload.note; // légende retirée
+    return { body: cardFallback(cleanCard(payload)), payload };
+  }
+  return { body: t, payload: { ...item.payload, note: t } };
+}
 
 function card(type, emoji, title, value, sub = '', color = '', lines = [], extra = {}) {
   const payload = cleanCard({ type, emoji, title, value, sub, color, lines, ...extra });
@@ -179,7 +195,7 @@ export function sessionCard(session, exercises, bodyweight, color = '', sessions
   for (const b of session.blocks || []) {
     const items = [];
     for (const it of b.items) {
-      const sets = it.sets.filter((x) => x.done && x.kind === 'work');
+      const sets = it.sets.filter((x) => x.done && x.kind !== 'warmup');
       if (!sets.length) continue;
       const ex = exercises.get(it.exerciseId);
       lines.push(`${recIds.has(it.exerciseId) ? '👑 ' : ''}${ex?.name || 'Exercice'} · ${setsSummary(sets, ex)}`);

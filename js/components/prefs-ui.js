@@ -7,6 +7,7 @@ import { THEMES, MODES, FOCUS, WIDGETS, HABIT_SUGGESTIONS } from '../core/prefs.
 import { uid } from '../core/util.js';
 import { haptic } from '../core/feedback.js';
 import { pushSupported, subscribePush, unsubscribePush } from '../core/push.js';
+import { state, updateSettings } from '../core/store.js';
 
 /** Choix du thème (4 cartes) et du mode clair / sombre. onChange({ theme, mode }) à chaque choix. */
 export function themePicker({ theme, mode, onChange }) {
@@ -171,21 +172,56 @@ export function notificationToggle(enabled, onChange) {
       unsubscribePush();
       return;
     }
-    let ok = false;
-    try {
-      ok = supported && (Notification.permission === 'granted' || (await Notification.requestPermission()) === 'granted');
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
+    if (!(await askPermission())) {
       t.querySelector('input').checked = false;
       setSub();
-      toast(supported ? 'Notifications refusées' : 'Installe d’abord l’app sur l’écran d’accueil', { duration: 3500 });
       onChange(false);
       return;
     }
     onChange(true);
-    subscribePush().catch((e) => toast(`Notifications activées, mais le serveur n’a pas répondu (${e.message}). Nouvel essai à la prochaine ouverture.`, { duration: 5000 }));
+    subscribe();
   }, 'Notifications');
   return h('div', { class: 'row' }, icon('bell', 20), h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Recevoir des notifications'), sub), t);
+}
+
+/** Permission demandée à iOS (doit être appelée dans le geste de l'utilisateur). false si refusée. */
+async function askPermission() {
+  const supported = pushSupported();
+  let ok = false;
+  try {
+    ok = supported && (Notification.permission === 'granted' || (await Notification.requestPermission()) === 'granted');
+  } catch {
+    ok = false;
+  }
+  if (!ok) toast(supported ? 'Notifications refusées (Réglages de l’iPhone > Notifications > Grow)' : 'Installe d’abord l’app sur l’écran d’accueil', { duration: 3500 });
+  return ok;
+}
+
+const subscribe = () => subscribePush().catch((e) => {
+  toast(`Notifications activées, mais le serveur n’a pas répondu (${e.message}). Nouvel essai à la prochaine ouverture.`, { duration: 5000 });
+});
+
+/** Active les notifications depuis un autre écran (ex. séance : fin du repos). true si l'iPhone a accepté. */
+export async function enableNotifications() {
+  if (!(await askPermission())) return false;
+  updateSettings({ notifications: { enabled: true } });
+  await subscribe(); // abonnement enregistré (et profil créé) avant de programmer une notification
+  return true;
+}
+
+/** Notification de fin de repos (réglages de l'entraînement). Active les notifications si besoin. */
+export function restNotificationRow() {
+  const sub = h('div', { class: 'row-sub' }, pushSupported()
+    ? 'Quand l’iPhone est verrouillé ou que tu es dans une autre app.'
+    : 'Disponible une fois l’app installée sur l’écran d’accueil (iOS 16.4+).');
+  const on = state.settings.notifications?.rest !== false && !!state.settings.notifications?.enabled && pushSupported();
+  const t = toggle(on, async (v) => {
+    // Notifications encore coupées : les activer (permission demandée dans ce geste).
+    if (v && !state.settings.notifications?.enabled && !(await enableNotifications())) {
+      t.querySelector('input').checked = false;
+      return;
+    }
+    updateSettings({ notifications: { rest: v } });
+  }, 'Notification de fin de repos');
+  return h('div', { class: 'row' }, icon('timer', 20), h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Notification de fin de repos'), sub), t);
 }

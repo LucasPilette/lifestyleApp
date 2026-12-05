@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS = {
   flame: DEFAULT_FLAME, // ce qui arrose la graine (ancien nom : flamme ; 'training' = minimum de séances par semaine)
   habits: [], // routines : [{ id, name }]
   customWidgets: [], // widgets créés par l'utilisateur (voir core/prefs.js)
-  notifications: { enabled: false, reminderHour: 21 }, // accepte d'en recevoir ; rappel du soir (null = aucun)
+  notifications: { enabled: false, reminderHour: 21, rest: true }, // accepte d'en recevoir ; rappel du soir (null = aucun) ; fin du repos
   shareActivity: false, // partager humeur du jour et dernière séance avec ses amis
   showcase: { plant: false, widgets: [], goals: [] }, // ce que les amis voient sur son profil (rien par défaut)
   analytics: true, // statistiques anonymes d'utilisation (jours d'ouverture, onboarding), sans rien de ce qui est noté
@@ -100,7 +100,18 @@ export async function initStore() {
   await goalsFromWidgetsOnce();
   await backfillWeek48();
   await fixBenchRealOnce();
+  await rescueFromOnce();
   requestPersistentStorage();
+}
+
+/**
+ * Engrais : il ne s'utilise plus tout seul, l'app propose de l'utiliser (voir growth.js, rescueOffer).
+ * Les oublis d'avant cette version gardent leur engrais déjà utilisé : la plante ne change pas à la mise à jour.
+ */
+async function rescueFromOnce() {
+  if (state.meta.rescueFrom) return;
+  state.meta = { ...state.meta, rescueFrom: todayKey() };
+  await db.kvSet('meta', state.meta);
 }
 
 async function applySeed() {

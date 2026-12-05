@@ -6,8 +6,11 @@
 //           'mood' | 'perfect' (à tous les amis, si l'utilisateur partage son activité)
 //           'drop' (to = ami ou membre d'un groupe : goutte d'encouragement)
 //           'post' (à tous les amis), 'react' | 'comment' (à l'auteur de la publication) : feed
+//           'rest' { in (ms), text, endpoint } : fin du repos à notifier (séance en cours, téléphone verrouillé)
+//           'rest_cancel' : repos passé, modifié ou terminé app à l'écran
 // Appelée aussi toutes les 15 min par la tâche planifiée « eclipse-rappels » (en-tête x-cron-secret) :
-// rappels du soir pour les journées pas encore complètes, et bilan de la semaine le dimanche à 19 h.
+// rappels du soir pour les journées pas encore complètes, et bilan de la semaine le dimanche à 19 h ;
+// et toutes les 5 s par « grow-repos » ({ event: 'rest_due' }) quand un repos se termine.
 // Le serveur décide seul des destinataires et du texte (fonction SQL push_targets) : l'app ne peut
 // notifier que ses amis, une seule fois par événement.
 // Les clés VAPID sont créées au premier appel et gardées dans la base : aucun secret à configurer.
@@ -94,7 +97,7 @@ export async function vapidAuth(endpoint, vapid) {
   return `vapid t=${head}.${body}.${b64uEncode(sig)}, k=${vapid.publicKey}`;
 }
 
-export async function sendPush(sub, payload, vapid) {
+export async function sendPush(sub, payload, vapid, { ttl = 86400 } = {}) {
   const body = await encryptPayload(sub, payload);
   return fetch(sub.endpoint, {
     method: 'POST',
@@ -102,7 +105,7 @@ export async function sendPush(sub, payload, vapid) {
       Authorization: await vapidAuth(sub.endpoint, vapid),
       'Content-Encoding': 'aes128gcm',
       'Content-Type': 'application/octet-stream',
-      TTL: '86400',
+      TTL: String(ttl),
       Urgency: 'high',
     },
     body,
@@ -141,30 +144,42 @@ async function vapidKeys() {
   return vapidCache;
 }
 
+/** Envoie une notification par abonnement ({ endpoint, p256dh, auth, title, body, url, tag }). */
+async function sendAll(list, { ttl } = {}) {
+  if (!list.length) return { sent: 0 };
+  const vapid = await vapidKeys();
+  const results = await Promise.all(list.map(async (r) => {
+    try {
+      const res = await sendPush(r, JSON.stringify({ title: r.title, body: r.body, url: r.url, tag: r.tag }), vapid, { ttl });
+      // Abonnement expiré ou supprimé : on l'oublie.
+      if (res.status === 404 || res.status === 410) await rpc('push_drop', { p_endpoint: r.endpoint });
+      return res.status;
+    } catch {
+      return 0;
+    }
+  }));
+  return { sent: results.filter((s) => s >= 200 && s < 300).length, results };
+}
+
 export async function handler(req) {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST attendu' }, 405);
   try {
     if (!SERVICE_KEY) return json({ error: 'Clé service indisponible' }, 500);
 
-    // Tâche planifiée (pg_cron) : rappels du soir, authentifiée par un secret partagé.
+    const body = await req.json().catch(() => ({}));
+
+    // Tâche planifiée (pg_cron), authentifiée par un secret partagé : fins de repos (toutes les 5 s),
+    // ou rappels du soir et bilan du dimanche (toutes les 15 min).
     const cronHeader = req.headers.get('x-cron-secret');
     if (cronHeader) {
       const secret = await rpc('cron_secret');
       if (!secret || cronHeader !== secret) return json({ error: 'Secret invalide' }, 401);
-      const due = (await rpc('push_reminders')) || [];
-      if (!due.length) return json({ sent: 0 });
-      const vapid = await vapidKeys();
-      const results = await Promise.all(due.map(async (r) => {
-        try {
-          const res = await sendPush(r, JSON.stringify({ title: r.title, body: r.body, url: r.url, tag: r.tag }), vapid);
-          if (res.status === 404 || res.status === 410) await rpc('push_drop', { p_endpoint: r.endpoint });
-          return res.status;
-        } catch {
-          return 0;
-        }
-      }));
-      return json({ sent: results.filter((s) => s >= 200 && s < 300).length, results });
+      if (body?.event === 'rest_due') {
+        // Une notification de repos qui arrive en retard ne sert plus : courte durée de vie.
+        return json(await sendAll((await rpc('rest_timers_due')) || [], { ttl: 60 }));
+      }
+      return json(await sendAll((await rpc('push_reminders')) || []));
     }
 
     // Utilisateur du jeton, vérifié par le serveur d'authentification.
@@ -173,23 +188,24 @@ export async function handler(req) {
     });
     const user = authRes.ok ? await authRes.json() : null;
     if (!user?.id) return json({ error: 'Non connecté' }, 401);
-    const { event, to = null } = await req.json().catch(() => ({}));
+    const { event, to = null } = body || {};
+    if (event === 'rest') {
+      // Fin du repos dans `in` ms (durée plutôt qu'heure : l'horloge du téléphone peut différer).
+      const ms = Number(body.in);
+      if (!Number.isFinite(ms)) return json({ error: 'Durée invalide' }, 400);
+      return json(await rpc('rest_timer_set', {
+        p_user: user.id,
+        p_at: new Date(Date.now() + ms).toISOString(),
+        p_body: String(body.text || '').slice(0, 160),
+        p_endpoint: typeof body.endpoint === 'string' ? body.endpoint.slice(0, 1000) : null,
+      }));
+    }
+    if (event === 'rest_cancel') return json(await rpc('rest_timer_clear', { p_user: user.id }));
     const vapid = await vapidKeys();
     if (event === 'vapid') return json({ publicKey: vapid.publicKey });
     const t = await rpc('push_targets', { p_sender: user.id, p_kind: String(event || ''), p_other: to });
     if (!t?.subs?.length) return json({ sent: 0 });
-    const payload = JSON.stringify({ title: t.title, body: t.body, url: t.url, tag: t.tag });
-    const results = await Promise.all(t.subs.map(async (sub) => {
-      try {
-        const res = await sendPush(sub, payload, vapid);
-        // Abonnement expiré ou supprimé : on l'oublie.
-        if (res.status === 404 || res.status === 410) await rpc('push_drop', { p_endpoint: sub.endpoint });
-        return res.status;
-      } catch {
-        return 0;
-      }
-    }));
-    return json({ sent: results.filter((s) => s >= 200 && s < 300).length, results });
+    return json(await sendAll(t.subs.map((sub) => ({ ...sub, title: t.title, body: t.body, url: t.url, tag: t.tag }))));
   } catch (e) {
     return json({ error: String(e?.message || e) }, 500);
   }

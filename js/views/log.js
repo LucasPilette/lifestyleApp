@@ -2,7 +2,7 @@
 
 import { h, icon, iconButton } from '../core/dom.js';
 import { state, getSession, getExercise, exerciseName, saveSession, deleteSession, sessionColor } from '../core/store.js';
-import { sessionStats, setsSummary, pruneSession } from '../core/training.js';
+import { sessionStats, setsSummary, pruneSession, sessionProgress, validateTyped } from '../core/training.js';
 import { fmtDuration, fmtVolume, fmtNum } from '../core/format.js';
 import { back, navigate } from '../core/router.js';
 import { actionSheet, confirmSheet, pageHeader, promptSheet, toast } from '../core/ui.js';
@@ -42,7 +42,7 @@ export default function logView(root, id) {
         h('div', { class: 'list' },
           s.blocks.flatMap((b) => b.items.map((it, i) => ({ it, ss: b.items.length > 1, i }))).map(({ it, ss, i }) => {
             const ex = getExercise(it.exerciseId);
-            const work = it.sets.filter((x) => x.kind === 'work' && x.done);
+            const work = it.sets.filter((x) => x.kind !== 'warmup' && x.done);
             const warm = it.sets.filter((x) => x.kind === 'warmup' && x.done);
             return h('button', { class: 'row', onClick: () => navigate(`/exercise/${it.exerciseId}`) },
               ss ? h('span', { class: 'ex-letter' }, String.fromCharCode(65 + i)) : null,
@@ -68,7 +68,7 @@ export default function logView(root, id) {
         actions: [h('button', { class: 'finish-btn', onClick: endEdit }, 'OK')],
       }),
       h('div', { class: 'page', style: { paddingTop: '12px' } },
-        h('p', { class: 'muted', style: { fontSize: '13.5px', margin: '0 4px' } }, 'Corrige charges et reps, coche ✓ les séries à conserver. Les séries non cochées seront retirées.'),
+        h('p', { class: 'muted', style: { fontSize: '13.5px', margin: '0 4px' } }, 'Corrige charges et reps, ou coche ✓ une série pour garder ce qui est proposé. Les séries laissées vides seront retirées.'),
         editor.el,
         h('button', { class: 'btn dashed block', onClick: () => editor.addExercise() }, icon('plus', 18), 'Ajouter un exercice')));
   }
@@ -79,10 +79,28 @@ export default function logView(root, id) {
     renderEdit();
     window.scrollTo(0, 0);
   }
-  function endEdit() {
-    pruneSession(s);
+  /**
+   * Fin de la correction : les séries saisies (charge ou reps) comptent même sans ✓ ; les autres sont retirées.
+   * Rien de validé du tout : la séance garde ses exercices et propositions, à remplir plus tard.
+   */
+  function commitEdit() {
+    validateTyped(s, state.exercises);
+    if (sessionProgress(s).done) pruneSession(s);
     save.pending();
     saveSession(s);
+  }
+  async function endEdit() {
+    const typed = sessionProgress(s).done || s.blocks.some((b) => b.items.some((it) => it.sets.some((x) => x.w != null || x.r != null)));
+    // Rien coché ni saisi : enregistrer les séries proposées ? (sinon la séance reste à compléter)
+    if (!typed && s.blocks.some((b) => b.items.some((it) => it.sets.length))) {
+      const ok = await confirmSheet({
+        title: 'Aucune série cochée',
+        message: 'Enregistrer les séries proposées (charges et reps pré-remplies) comme faites ? Sinon, la séance reste à compléter et n’apparaît pas dans l’historique de tes exercices.',
+        confirmLabel: 'Enregistrer', cancelLabel: 'Plus tard',
+      });
+      if (ok) validateTyped(s, state.exercises, { all: true });
+    }
+    commitEdit();
     editing = false;
     renderRead();
     toast('Séance mise à jour');
@@ -131,10 +149,7 @@ export default function logView(root, id) {
   const tc = sessionColor(s);
   root.append(h('div', { class: `view ${tc ? 'tinted' : ''}`, style: tc ? { '--tc': tc } : null }, container));
   return () => {
-    if (editing) {
-      // Quitter en cours d'édition : on conserve les modifications.
-      pruneSession(s);
-      saveSession(s);
-    } else save.pending();
+    if (editing) commitEdit(); // quitter en cours d'édition : on conserve les modifications
+    else save.pending();
   };
 }

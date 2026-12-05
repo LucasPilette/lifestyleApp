@@ -5,8 +5,9 @@ import { h, icon, iconButton, numInput } from '../core/dom.js';
 import { state, getDay, setDayField, setDayFields, setDayCustom, activeSession, doneSessions, sessionColor, updateSettings, updateMeta } from '../core/store.js';
 import { todayKey, addDays, formatLong, formatCompact, formatShort, weekStart, dateKey, agoLabel, formatWeekday } from '../core/date.js';
 import { METRICS, MOODS, meetsGoal, dayChecklist, weekTraining, weightRequired, lastValueBefore } from '../core/metrics.js';
-import { growth, STAGES } from '../core/growth.js';
-import { openPlantSheet, celebrateStage, introduceGrow, planetScene } from '../components/plant.js';
+import { growth, STAGES, daysLabel } from '../core/growth.js';
+import { openPlantSheet, celebrateStage, introduceGrow, planetScene, openRescue } from '../components/plant.js';
+import { growthOptions, myRescueOffer, decideRescue } from '../core/plant-state.js';
 import { openRecap } from '../components/recap-sheet.js';
 import { recapWeek } from '../core/recap.js';
 import { isUnlocked, checkUnlocks, upcomingUnlock } from '../components/unlock.js';
@@ -109,15 +110,7 @@ export default function home(root, dateParam) {
   // --- Salutation, message et anneau du jour (la plante au centre) ---
   const message = h('p', { class: 'greet-msg' });
   const minSessions = goals.minSessions || 3;
-  const streakOpts = () => ({
-    sessionDates: sessionDateList(),
-    minSessions,
-    graceUntil: state.meta.createdAt ? dateKey(new Date(state.meta.createdAt)) : null,
-    items: rules.items,
-    weekly: rules.weekly,
-    custom: rules.custom,
-    fertilizer: state.meta.starterFertilizer || 0,
-  });
+  const streakOpts = growthOptions; // critères, séances, engrais offerts et décisions d'engrais
   /** Ce qui arrose la graine, en clair (fiche de la plante). */
   const waterRuleText = () => {
     const daily = rules.items.map((id) => defs[id]?.short || id);
@@ -129,18 +122,48 @@ export default function home(root, dateParam) {
   const showPlant = () => {
     const c = dayChecklist(state.days, today, rules.items, rules.custom);
     const g = growth(state.days, today, streakOpts());
-    openPlantSheet(g, { rules: waterRuleText(), todo: todoText(c), onRecap: () => openRecap(), unlock: upcomingUnlock(g.watered.size) });
+    const offer = myRescueOffer(today);
+    openPlantSheet(g, {
+      rules: waterRuleText(), todo: todoText(c), onRecap: () => openRecap(), unlock: upcomingUnlock(g.watered.size),
+      rescue: offer?.worth ? { used: offer.used, open: () => askRescue(offer) } : null,
+    });
   };
+  /**
+   * Oubli qu'un engrais peut rattraper : la plante a perdu un stade, on propose d'utiliser l'engrais.
+   * Refuser garde l'engrais en réserve ; fermer sans choisir reposera la question à la prochaine ouverture.
+   */
+  const askRescue = (offer) => openRescue(offer, {
+    onUse: async () => {
+      await decideRescue(offer.decisions);
+      const g = growth(state.days, today, streakOpts());
+      markPlantSeen(g);
+      haptic();
+      refresh();
+      toast(`🌾 Sauvée ! ${g.stage.ta.charAt(0).toUpperCase()}${g.stage.ta.slice(1)} retrouve ${daysLabel(g.streak)} de croissance.`, { duration: 4500 });
+    },
+    onSkip: async () => {
+      await decideRescue(offer.skip);
+      markPlantSeen(growth(state.days, today, streakOpts())); // déjà expliqué dans la fenêtre : pas de message en plus
+      refresh();
+    },
+  });
   // La planète de l'histoire, sous les widgets : elle reprend vie au fil des stades.
   const planet = h('div', { class: 'home-planet', 'aria-hidden': 'true' });
   let planetStage = null;
   const water = () => openWatering(growth(state.days, today, streakOpts()), { onDone: () => refresh() });
   const ringBox = h('button', { class: 'ring-box', onClick: () => (ringBox.classList.contains('to-water') ? water() : showPlant()) });
   let wasWatered = null;
+  /** Ce que l'accueil a déjà annoncé de la plante (stade, engrais, dernière chute…). */
+  const plantSnapshot = (g) => ({
+    stage: g.index, fert: g.fertilizer, saved: [...g.saved, ...g.savedWeeks].sort().pop() || null, wilted: g.wilted, comeback: g.comebackAt,
+  });
+  const markPlantSeen = (g) => updateMeta({ plant: plantSnapshot(g) });
   /** Nouvelles de la plante (une fois chacune) : nouveau stade, engrais gagné ou utilisé, plante fanée. */
   const plantNews = (g) => {
-    const lastSaved = [...g.saved, ...g.savedWeeks].sort().pop() || null;
-    const now = { stage: g.index, fert: g.fertilizer, saved: lastSaved, wilted: g.wilted, comeback: g.comebackAt };
+    // Chute qu'un engrais peut rattraper : la fenêtre de l'engrais l'annonce, on attend la décision.
+    if (g.pending.length) return;
+    const now = plantSnapshot(g);
+    const lastSaved = now.saved;
     // Seuls les événements récents méritent un message (l'historique est rejoué avec les règles actuelles).
     const recent = (k) => !!k && k >= addDays(today, -3);
     const seen = state.meta.plant;
@@ -154,7 +177,7 @@ export default function home(root, dateParam) {
     } else if (lastSaved && lastSaved !== seen.saved && recent(lastSaved)) {
       toast(`🌾 Un engrais a rattrapé ton oubli : ${g.stage.ta} continue de pousser.`, { duration: 5000 });
     } else if (g.fertilizer > seen.fert) {
-      toast('🌾 +1 engrais ! Si tu oublies un jour, il le rattrapera.', { duration: 4500 });
+      toast('🌾 +1 engrais ! Si tu oublies un jour, il pourra le rattraper.', { duration: 4500 });
     } else if (g.fall && g.wilted !== seen.wilted && recent(g.wilted)) {
       const from = STAGES.find((s) => s.id === g.fall.from);
       const to = STAGES.find((s) => s.id === g.fall.to);
@@ -702,6 +725,11 @@ export default function home(root, dateParam) {
   inboxCount().then(fillBadge(inbox)).catch(() => {});
   feedUnseenCount().then(fillBadge(feedBadge)).catch(() => {});
 
+  // Engrais : une chute qu'il ne changerait pas (trop de jours oubliés d'affilée) n'est pas proposée,
+  // l'engrais reste en réserve et la chute s'annonce comme d'habitude.
+  const rescue = isToday && state.meta.onboarded ? myRescueOffer(today) : null;
+  if (rescue && !rescue.worth) decideRescue(rescue.skip);
+
   refresh();
   root.append(h('div', { class: 'home-bg', 'aria-hidden': 'true' }), planet, h('div', { class: 'view has-cta home-view' }, header, page), dock);
 
@@ -721,6 +749,28 @@ export default function home(root, dateParam) {
       setTimeout(tryShow, 900);
     }).catch(() => {});
   }
+
+  // Retour après un oubli : la plante a perdu un stade, un engrais peut la sauver. Avant le reste (bilan, gouttes),
+  // une fois par ouverture de l'app tant que l'utilisateur n'a pas choisi.
+  if (rescue?.worth && state.meta.tourDone && state.meta.help?.grow) {
+    const askKey = rescue.pending.map((p) => p.key).join(',');
+    const tryAsk = (n = 0) => {
+      if (!document.body.contains(dock)) return;
+      if (sheetOpen() || document.querySelector('.tour, .water-screen')) return n < 20 && setTimeout(() => tryAsk(n + 1), 1500);
+      const offer = myRescueOffer(today); // à jour : une décision a pu être prise entre-temps (fiche de la plante)
+      if (!offer?.worth) return;
+      sessionStorage.setItem('rescueAsked', askKey);
+      askRescue(offer);
+    };
+    if (sessionStorage.getItem('rescueAsked') !== askKey) setTimeout(tryAsk, 700);
+  }
+
+  // Retour dans l'app un autre jour (restée ouverte en arrière-plan) : l'accueil repart du nouveau jour
+  // (engrais à proposer, nouvelles de la plante, bilan…).
+  const onShow = () => {
+    if (document.visibilityState === 'visible' && isToday && todayKey() !== today && document.body.contains(dock)) rerenderView();
+  };
+  document.addEventListener('visibilitychange', onShow);
 
   // Bilan de la semaine : le dimanche soir, ou au retour lundi et mardi (une fois par semaine)
   const hourNow = new Date().getHours();
@@ -755,6 +805,7 @@ export default function home(root, dateParam) {
     flushAll();
     flushCustom();
     document.removeEventListener('visibilitychange', onHide);
+    document.removeEventListener('visibilitychange', onShow);
     window.removeEventListener('pagehide', flushAll);
   };
 }

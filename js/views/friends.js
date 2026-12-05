@@ -15,6 +15,7 @@ import { parseFriendCode, formatFriendCode } from '../core/prefs.js';
 import { haptic } from '../core/feedback.js';
 import { helpOnce } from '../components/tour.js';
 import { openShareSheet, renderCard } from '../components/share-sheet.js';
+import { cleanCard, cardMessage } from '../core/share.js';
 import { avatarEl, groupAvatarEl } from '../components/avatar.js';
 import * as social from '../core/social.js';
 
@@ -331,8 +332,24 @@ function conversationView(root, cfg) {
   const list = h('div', { class: 'chat-list', role: 'log', 'aria-live': 'polite' }, h('div', { class: 'empty faint' }, 'Chargement…'));
   const input = h('textarea', { class: 'text-input chat-input', rows: 1, maxlength: 1000, placeholder: 'Message', 'aria-label': 'Message' });
   const sendBtn = h('button', { class: 'chat-send', 'aria-label': 'Envoyer', onClick: () => send() }, icon('send', 20));
-  const shareBtn = h('button', { class: 'chat-tool', 'aria-label': 'Partager une carte', onClick: () => openShareSheet((c) => send(c)) }, icon('plus', 22));
-  const bar = h('div', { class: 'chat-bar' }, h('div', { class: 'chat-bar-row' }, shareBtn, input, sendBtn));
+  // Carte choisie avec « + » : jointe au prochain message, avec le texte tapé (facultatif) comme légende.
+  let attached = null;
+  const attachBox = h('div', { class: 'chat-attach', hidden: true });
+  const renderAttach = () => {
+    attachBox.hidden = !attached;
+    attachBox.replaceChildren(attached
+      ? h('div', { class: 'feed-picked' }, renderCard(attached.payload, { mini: true }),
+        h('button', { class: 'icon-btn', 'aria-label': 'Retirer la carte', onClick: () => { attached = null; renderAttach(); } }, icon('x', 18)))
+      : '');
+    input.placeholder = attached ? 'Ajoute un message (facultatif)' : 'Message';
+  };
+  const shareBtn = h('button', { class: 'chat-tool', 'aria-label': 'Partager une carte', onClick: () => openShareSheet((c) => {
+    attached = c;
+    renderAttach();
+    input.focus();
+    toBottom(); // la barre grandit : les derniers messages restent visibles
+  }, { intro: 'Choisis ce que tu veux partager : tu pourras ajouter un message avant de l’envoyer.' }) }, icon('plus', 22));
+  const bar = h('div', { class: 'chat-bar' }, attachBox, h('div', { class: 'chat-bar-row' }, shareBtn, input, sendBtn));
   let messages = [];
   let lastId = 0;
   let since = null;
@@ -384,6 +401,7 @@ function conversationView(root, cfg) {
       const mine = m.sender === me;
       const fromName = mine ? '' : cfg.member?.(m.sender)?.name || cfg.peerName?.() || '';
       const card = m.payload ? renderCard(m.payload, { open: expanded.has(m.id), onToggle: (o) => (o ? expanded.add(m.id) : expanded.delete(m.id)), from: fromName }) : null;
+      const caption = card ? cleanCard(m.payload)?.note || '' : ''; // message joint à la carte
       const author = cfg.group && !mine ? cfg.member?.(m.sender) : null;
       const showAuthor = !!author && m.sender !== lastSender;
       lastSender = m.sender;
@@ -395,13 +413,17 @@ function conversationView(root, cfg) {
           renderMessages();
         },
       },
+        caption ? h('div', { class: 'bubble-caption' }, caption) : null,
         card || h('div', { class: 'bubble-body' }, m.body),
-        h('div', { class: 'bubble-time' }, formatTime(new Date(m.created_at).getTime()), cfg.receipts && mine && m.read_at ? ' · Lu' : ''));
+        h('div', { class: 'bubble-time' }, formatTime(new Date(m.created_at).getTime()), m.edited_at ? ' · modifié' : '', cfg.receipts && mine && m.read_at ? ' · Lu' : ''));
       nodes.push(h('div', { class: `bubble-wrap ${mine ? 'mine' : 'theirs'} ${cfg.group && !mine ? 'in-group' : ''}` },
         showAuthor ? h('div', { class: 'bubble-author' }, avatarEl({ name: author.name, url: author.avatar_url, size: 'tiny' }), author.name || 'Ami') : null,
         bubble,
         reactingId === m.id
-          ? h('div', { class: 'reaction-picker' }, REACTIONS.map((e) => h('button', { 'aria-label': `Réagir ${e}`, onClick: (ev) => { ev.stopPropagation(); react(m, e); } }, e)))
+          ? h('div', { class: 'reaction-picker' },
+            REACTIONS.map((e) => h('button', { 'aria-label': `Réagir ${e}`, onClick: (ev) => { ev.stopPropagation(); react(m, e); } }, e)),
+            // Son propre message : le modifier
+            mine ? h('button', { class: 'rp-edit', 'aria-label': 'Modifier le message', onClick: (ev) => { ev.stopPropagation(); editMessage(m); } }, icon('edit', 18)) : null)
           : null,
         reactionChips(m)));
     }
@@ -438,20 +460,23 @@ function conversationView(root, cfg) {
     }
   }
 
-  async function send(card = null) {
-    const body = card ? card.body : input.value.trim();
-    if (!body || sending) return;
+  /** Envoie le texte tapé, avec la carte jointe s'il y en a une (le texte devient sa légende). */
+  async function send() {
+    const text = input.value.trim();
+    const card = attached;
+    if ((!text && !card) || sending) return;
     sending = true;
-    const temp = { id: `t${Date.now()}`, sender: me, body, payload: card?.payload || null, created_at: new Date().toISOString(), pending: true };
+    const { body, payload } = card ? cardMessage(card, text) : { body: text, payload: null };
+    const temp = { id: `t${Date.now()}`, sender: me, body, payload, created_at: new Date().toISOString(), pending: true };
     messages = [...messages, temp];
     renderMessages();
     toBottom();
-    if (!card) {
-      input.value = '';
-      autosize();
-    }
+    input.value = '';
+    autosize();
+    attached = null;
+    renderAttach();
     try {
-      const row = await cfg.send(body, card?.payload || null);
+      const row = await cfg.send(body, payload);
       messages = messages.filter((m) => m !== temp);
       if (row?.id) merge([row]);
       renderMessages();
@@ -460,13 +485,41 @@ function conversationView(root, cfg) {
     } catch (e) {
       messages = messages.filter((m) => m !== temp);
       renderMessages();
-      if (!card) {
-        input.value = body;
-        autosize();
-      }
+      input.value = text;
+      autosize();
+      attached = card;
+      renderAttach();
       toast(e.message || 'Message non envoyé', { duration: 3500 });
     } finally {
       sending = false;
+    }
+  }
+
+  /** Modifier un message envoyé : son texte, ou la légende de sa carte (vide = sans légende). */
+  async function editMessage(m) {
+    reactingId = null;
+    renderMessages();
+    const card = m.payload ? cleanCard(m.payload) : null;
+    const current = card ? card.note || '' : m.body;
+    const text = await promptSheet({
+      title: card ? 'Message avec la carte' : 'Modifier le message', value: current, multiline: true,
+      placeholder: card ? 'Ajoute un message (facultatif)' : '', confirmLabel: 'Enregistrer', maxLength: 1000,
+    });
+    if (text == null || text === current) return;
+    if (!card && !text) return toast('Le message ne peut pas être vide');
+    const next = card ? cardMessage({ payload: m.payload }, text) : { body: text, payload: null };
+    const prev = { body: m.body, payload: m.payload, edited_at: m.edited_at };
+    Object.assign(m, { body: next.body, payload: card ? next.payload : m.payload, edited_at: new Date().toISOString() });
+    renderMessages();
+    try {
+      const row = await social.editMessage(m.id, next.body, card ? text || null : null);
+      if (row?.id) merge([row]);
+      renderMessages();
+      haptic();
+    } catch (e) {
+      Object.assign(m, prev);
+      renderMessages();
+      toast(e.message || 'Modification impossible', { duration: 3500 });
     }
   }
 
@@ -507,7 +560,7 @@ function conversationView(root, cfg) {
   header.querySelector('.topbar-title').replaceChildren(headBox);
   root.append(h('div', { class: 'view chat-view' }, header, h('div', { class: 'page' }, list)), bar);
   poll(true);
-  helpOnce('chat', { title: 'Discussion', iconName: 'message', text: ['Le bouton + partage une carte : ta plante, un objectif atteint, un record, ta dernière séance ou une valeur du jour (pas, sommeil…).', 'Touche un message pour y réagir avec un émoji.'] });
+  helpOnce('chat', { title: 'Discussion', iconName: 'message', text: ['Le bouton + joint une carte à ton message : ta plante, un objectif atteint, un record, ta dernière séance ou une valeur du jour (pas, sommeil…).', 'Touche un message pour y réagir avec un émoji, ou pour modifier le tien ✏️.'] });
 
   return {
     rerender: renderMessages,

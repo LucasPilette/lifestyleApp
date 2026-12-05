@@ -9,7 +9,7 @@ import { sheet } from '../core/ui.js';
 import { todayKey, dateKey, relativeDay } from '../core/date.js';
 import { myGrowth } from '../core/plant-state.js';
 import { flameRules, cleanWidgets, nutritionMode, sleepMode } from '../core/prefs.js';
-import { plantCard, goalCard, recentRecords, recordCard, sessionCard, dayCards, cleanCard, chartCard, templateCard, programCard } from '../core/share.js';
+import { plantCard, goalCard, recentRecords, recordCard, sessionCard, dayCards, cleanCard, chartCard, templateCard, programCard, cardMessage } from '../core/share.js';
 import { openCardDetail } from './share-detail.js';
 import { mountChart } from './chart.js';
 import { METRICS } from '../core/metrics.js';
@@ -86,6 +86,10 @@ export function openSendToSheet(item, { title = 'Partager avec…' } = {}) {
   }
   sheet(() => {
     const list = h('div', { class: 'send-list' }, h('div', { class: 'empty faint' }, 'Chargement…'));
+    // Un mot avec la carte (« Grosse séance aujourd'hui ! »), pour chaque destinataire touché ensuite.
+    const note = h('textarea', { class: 'text-input send-note', rows: 2, maxlength: 1000, placeholder: 'Ajoute un message (facultatif)', 'aria-label': 'Message avec la carte' });
+    const text = () => note.value.trim();
+    const message = () => cardMessage(item, text());
     const target = (label, avatar, sub, send) => {
       const status = h('span', { class: 'send-status' }, icon('send', 18));
       const row = h('button', { class: 'send-row' }, avatar, h('span', { class: 'send-txt' }, h('b', null, label), sub ? h('span', null, sub) : null), status);
@@ -108,13 +112,14 @@ export function openSendToSheet(item, { title = 'Partager avec…' } = {}) {
     Promise.all([listFriends(), listGroups()]).then(([friends, groups]) => {
       const rows = [
         // Le feed : visible par tous ses amis, qui peuvent réagir et commenter
-        target('Mon feed', h('span', { class: 'send-feed-ic' }, icon('feed', 20)), 'Visible par tous tes amis', () => createPost(item.body, item.payload)),
-        ...groups.map((g) => target(g.name, groupAvatarEl(g.members), `${g.members?.length || 0} membres`, () => sendGroupMessage(g.id, item.body, item.payload))),
-        ...friends.filter((f) => f.status === 'accepted').map((f) => target(f.name || 'Ami', avatarEl({ name: f.name, url: f.avatar_url }), '', () => sendMessage(f.id, item.body, item.payload))),
+        // Publication : le texte est sa légende (body), la carte en dessous.
+        target('Mon feed', h('span', { class: 'send-feed-ic' }, icon('feed', 20)), 'Visible par tous tes amis', () => createPost(text() || item.body, item.payload)),
+        ...groups.map((g) => target(g.name, groupAvatarEl(g.members), `${g.members?.length || 0} membres`, () => { const m = message(); return sendGroupMessage(g.id, m.body, m.payload); })),
+        ...friends.filter((f) => f.status === 'accepted').map((f) => target(f.name || 'Ami', avatarEl({ name: f.name, url: f.avatar_url }), '', () => { const m = message(); return sendMessage(f.id, m.body, m.payload); })),
       ];
       list.replaceChildren(...rows);
     }).catch((e) => list.replaceChildren(h('div', { class: 'empty faint' }, e.message || 'Serveur injoignable.')));
-    return [renderCard(item.payload), list];
+    return [renderCard(item.payload), note, list];
   }, { title });
 }
 
